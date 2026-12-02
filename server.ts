@@ -34,6 +34,7 @@ import { registerViolationRoutes } from "./server/routes/violations";
 import { registerThrRoutes } from "./server/routes/thr";
 import { registerOvertimeRoutes } from "./server/routes/overtimes";
 import { registerHostRequestRoutes } from "./server/routes/hostRequests";
+import { registerSignatureRoutes } from "./server/routes/signatures";
 import { validateProductionConfig } from "./server/productionConfig";
 
 dns.setDefaultResultOrder('ipv4first');
@@ -184,6 +185,22 @@ app.use("/api", (req, res, next) => {
   if (req.method === "GET" && req.path.match(/^\/logs\/[^/]+\/proof$/)) return next();
   if (req.method === "GET" && req.path.match(/^\/tasks\/brief-image/)) return next();
   if (req.method === "GET" && req.path.match(/^\/uploads\//)) return next();
+  if (req.method === "GET" && req.path.match(/^\/signatures\/public\/[^/]+$/)) return next();
+  if (req.method === "POST" && req.path.match(/^\/signatures\/public\/[^/]+\/sign$/)) {
+    const origin = req.get("origin");
+    if (origin) {
+      const proto = (req.get("x-forwarded-proto") || req.protocol).split(",")[0].trim();
+      const expectedOrigin = `${proto}://${req.get("host")}`;
+      const configuredOrigins = (process.env.ALLOWED_ORIGINS || "")
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
+      if (origin !== expectedOrigin && !configuredOrigins.includes(origin)) {
+        return res.status(403).json({ error: "Origin request tidak diizinkan." });
+      }
+    }
+    return next();
+  }
 
   const session = getRequestSession(req);
   if (!session) return res.status(401).json({ error: "Autentikasi diperlukan." });
@@ -219,6 +236,7 @@ registerViolationRoutes(app);
 registerThrRoutes(app);
 registerOvertimeRoutes(app);
 registerHostRequestRoutes(app);
+registerSignatureRoutes(app);
 
 // ==================================================================
 // Lazy-initialized Gemini Client
@@ -1413,6 +1431,41 @@ async function runMigrations() {
     } else {
       console.warn('Migration plain_password warning:', e?.message);
     }
+  }
+
+  try {
+    await execute(`
+      CREATE TABLE IF NOT EXISTS digital_signatures (
+        id VARCHAR(100) PRIMARY KEY,
+        token VARCHAR(100) NOT NULL UNIQUE,
+        title VARCHAR(255) NOT NULL,
+        description TEXT NULL,
+        mode VARCHAR(30) NOT NULL DEFAULT 'external_link',
+        status VARCHAR(30) NOT NULL DEFAULT 'pending',
+        document_type VARCHAR(30) NOT NULL DEFAULT 'none',
+        document_name VARCHAR(255) NULL,
+        document_url TEXT NULL,
+        document_data LONGTEXT NULL,
+        signature_placement JSON NULL,
+        signer_name VARCHAR(255) NULL,
+        signer_title VARCHAR(255) NULL,
+        signature_data LONGTEXT NULL,
+        signed_document_data LONGTEXT NULL,
+        signed_at TIMESTAMP NULL,
+        signed_ip VARCHAR(100) NULL,
+        signed_user_agent VARCHAR(500) NULL,
+        created_by VARCHAR(150) NULL,
+        expires_at TIMESTAMP NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_ds_token (token),
+        INDEX idx_ds_status (status),
+        INDEX idx_ds_created_at (created_at)
+      )
+    `, []);
+    console.log('✅ Migration: Tabel digital_signatures dipastikan ada.');
+  } catch (e: any) {
+    console.warn('Migration digital_signatures warning:', e?.message);
   }
 }
 

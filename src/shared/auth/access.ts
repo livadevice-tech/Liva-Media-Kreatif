@@ -31,6 +31,7 @@ export const MODULE_TAB_REQUIREMENTS = {
   reportingBrand: ["reporting_brand"],
   invoice: ["invoice", "finance_dashboard"],
   tasks: ["task_management", "dashboard_utama"],
+  signatures: ["tools", "dashboard_utama"],
   settings: ["settings", "sheets"],
   chat: ["copilot"],
   ai: ["copilot"],

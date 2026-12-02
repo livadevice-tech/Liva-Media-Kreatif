@@ -23,6 +23,11 @@ import type {
   HostScheduleRequest,
 } from "./types";
 import type {
+  DigitalSignatureRecord,
+  CreateSignaturePayload,
+  SubmitExternalSignaturePayload,
+} from "./shared/utils/signatureTypes";
+import type {
   BrandPerformanceLogEntry,
   UploadHistoryEntry,
 } from "./shared/types/reporting";
@@ -613,4 +618,43 @@ export const overtimesApi = {
   create: (item: Partial<OvertimeRecord>) => request<OvertimeRecord>("POST", "/overtimes", item),
   update: (id: string, item: Partial<OvertimeRecord>) => request<OvertimeRecord>("PUT", `/overtimes/${id}`, item),
   delete: (id: string) => request<{ success: boolean; message?: string }>("DELETE", `/overtimes/${id}`),
+};
+
+// ==================================================================
+// DIGITAL SIGNATURES (TANDA TANGAN ONLINE) API
+// ==================================================================
+export const signaturesApi = {
+  getAll: (params?: { status?: string; mode?: string; search?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.status && params.status !== "all") q.append("status", params.status);
+    if (params?.mode && params.mode !== "all") q.append("mode", params.mode);
+    if (params?.search && params.search.trim()) q.append("search", params.search.trim());
+    const queryStr = q.toString() ? `?${q.toString()}` : "";
+    return request<DigitalSignatureRecord[]>("GET", `/signatures${queryStr}`);
+  },
+  getById: (id: string) => request<DigitalSignatureRecord>("GET", `/signatures/${id}`),
+  create: (payload: CreateSignaturePayload) => request<DigitalSignatureRecord>("POST", "/signatures", payload),
+  signDirect: (id: string, payload: SubmitExternalSignaturePayload) =>
+    request<DigitalSignatureRecord>("POST", `/signatures/${id}/sign`, payload),
+  delete: (id: string) => request<{ success: boolean }>("DELETE", `/signatures/${id}`),
+  getPublic: async (token: string): Promise<DigitalSignatureRecord> => {
+    const res = await fetch(`${API_BASE}/signatures/public/${encodeURIComponent(token)}`);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({ error: "Dokumen tidak ditemukan" }));
+      throw new Error(errData.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+  submitPublicSign: async (token: string, payload: SubmitExternalSignaturePayload): Promise<DigitalSignatureRecord> => {
+    const res = await fetch(`${API_BASE}/signatures/public/${encodeURIComponent(token)}/sign`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({ error: "Gagal mengirim tanda tangan" }));
+      throw new Error(errData.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
 };

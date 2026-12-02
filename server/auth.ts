@@ -133,6 +133,7 @@ function getAdminRequiredTabs(path: string): readonly string[] | null {
     return MODULE_TAB_REQUIREMENTS.tasks;
   }
   if (isPathUnder(path, "/settings")) return MODULE_TAB_REQUIREMENTS.settings;
+  if (isPathUnder(path, "/signatures")) return MODULE_TAB_REQUIREMENTS.signatures;
   if (isPathUnder(path, "/chat")) return MODULE_TAB_REQUIREMENTS.chat;
   if (isPathUnder(path, "/ai")) return MODULE_TAB_REQUIREMENTS.ai;
   return null;
@@ -145,6 +146,8 @@ export function isRequestAllowed(
 ): boolean {
   if (method === "GET" && path === "/client-brands/public") return true;
   if (method === "GET" && path === "/client-brands/public-list") return true;
+  if (method === "GET" && path.startsWith("/signatures/public/")) return true;
+  if (method === "POST" && path.startsWith("/signatures/public/")) return true;
   if (path.startsWith("/web-push/")) return true;
 
   if (session.role === "master") return true;

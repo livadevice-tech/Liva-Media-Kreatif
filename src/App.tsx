@@ -12,6 +12,7 @@ import { MobilePayrollList } from './components/admin/MobilePayrollList';
 import { InvoiceDashboard } from './components/InvoiceDashboard';
 import { FinanceDashboard } from './components/finance/FinanceDashboard';
 import { TaskManager } from './components/tasks/TaskManager';
+import { ToolsWorkspace } from './components/tools/ToolsWorkspace';
 import { PWAInstallPrompt } from './components/pwa/PWAInstallPrompt';
 import * as XLSX from "xlsx";
 import React, {
@@ -14297,17 +14298,7 @@ export default function App() {
                     className="space-y-6 animate-fadeIn font-sans"
                     id="operator_tools_content"
                   >
-                    <div className="bg-white border border-slate-200/80 rounded-2xl p-12 flex flex-col items-center justify-center text-center min-h-[420px] shadow-xs">
-                      <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-4">
-                        <Wrench className="w-6 h-6" />
-                      </div>
-                      <h2 className="text-base font-black text-slate-800 tracking-tight">
-                        Tools
-                      </h2>
-                      <p className="text-xs text-slate-400 font-medium mt-1.5 max-w-sm">
-                        Belum ada fitur di tab ini. Halaman siap digunakan untuk pengembangan fitur tools berikutnya.
-                      </p>
-                    </div>
+                    <ToolsWorkspace />
                   </div>
                 )}
                 {/* ==================== SUBTAB: SETTINGS CONFIGURATION ⚙️ ==================== */}
