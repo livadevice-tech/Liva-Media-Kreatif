@@ -134,6 +134,7 @@ import {
   Bookmark,
   Wallet,
   Camera,
+  Wrench,
 } from "lucide-react";
 import {
   HostEmployee,
@@ -2283,6 +2284,7 @@ export default function App() {
     | "reporting_brand"
     | "invoice"
     | "leads"
+    | "tools"
     | "admin_privacy"
   >("dashboard_utama");
   const [operatorReportingTab, setOperatorReportingTab] =
@@ -3929,6 +3931,7 @@ export default function App() {
     "cat-host": true,
     "cat-client": true,
     "cat-finance": true,
+    "cat-tools": true,
     "cat-system": true,
   });
 
@@ -5442,6 +5445,8 @@ export default function App() {
       { tabId: "finance_dashboard", label: "Finance Dashboard", icon: BarChart3, category: "cat-finance" },
       { tabId: "invoice", label: "Billing & Invoice", icon: FileText, category: "cat-finance" },
       { tabId: "rekap_gaji", label: "Payroll", icon: DollarSign, category: "cat-finance" },
+      { type: "header", label: "Tools", key: "cat-tools" },
+      { tabId: "tools", label: "Tools", icon: Wrench, category: "cat-tools" },
       { type: "header", label: "Sistem & Integrasi", key: "cat-system" },
       { tabId: "settings", label: "Platform & Shift", icon: Sliders, category: "cat-system" },
       { tabId: "admin_privacy", label: "Privasi Master Admin", icon: Lock, category: "cat-system" }
@@ -7029,6 +7034,9 @@ export default function App() {
                     )}
                     {operatorTab === "leads" && (
                       <span>Leads & Calon Klien</span>
+                    )}
+                    {operatorTab === "tools" && (
+                      <span>Tools</span>
                     )}
                     {operatorTab === "settings" && (
                       <span>Pengaturan Platform & Shift Siaran</span>
@@ -14283,6 +14291,25 @@ export default function App() {
                     onUpdateBrands={setClientBrands}
                   />
                 )}
+                {/* ==================== SUBTAB: TOOLS ==================== */}
+                {operatorTab === "tools" && (
+                  <div
+                    className="space-y-6 animate-fadeIn font-sans"
+                    id="operator_tools_content"
+                  >
+                    <div className="bg-white border border-slate-200/80 rounded-2xl p-12 flex flex-col items-center justify-center text-center min-h-[420px] shadow-xs">
+                      <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-4">
+                        <Wrench className="w-6 h-6" />
+                      </div>
+                      <h2 className="text-base font-black text-slate-800 tracking-tight">
+                        Tools
+                      </h2>
+                      <p className="text-xs text-slate-400 font-medium mt-1.5 max-w-sm">
+                        Belum ada fitur di tab ini. Halaman siap digunakan untuk pengembangan fitur tools berikutnya.
+                      </p>
+                    </div>
+                  </div>
+                )}
                 {/* ==================== SUBTAB: SETTINGS CONFIGURATION ⚙️ ==================== */}
                 {operatorTab === "settings" && (
                   <div
@@ -14628,6 +14655,7 @@ export default function App() {
                                           "brand_resources",
                                           "reporting_brand",
                                           "invoice",
+                                          "tools",
                                           "settings",
                                           "admin_privacy",
                                         ];
@@ -14726,6 +14754,16 @@ export default function App() {
                                           id: "rekap_gaji",
                                           label: "Payroll",
                                           icon: DollarSign,
+                                        },
+                                      ],
+                                    },
+                                    {
+                                      categoryTitle: "TOOLS",
+                                      items: [
+                                        {
+                                          id: "tools",
+                                          label: "Tools",
+                                          icon: Wrench,
                                         },
                                       ],
                                     },
@@ -15011,6 +15049,7 @@ export default function App() {
                                         brand_resources: "Panduan & Script",
                                         reporting_brand: "Reporting Brand (Upload)",
                                         invoice: "Billing & Invoice",
+                                        tools: "Tools",
                                         settings: "Platform & Shift",
                                         admin_privacy: "Privasi Master Admin",
                                       };

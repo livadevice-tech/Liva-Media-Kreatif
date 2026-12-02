@@ -16,6 +16,7 @@ export type AdminTab =
   | "invoice"
   | "leads"
   | "copilot"
+  | "tools"
   | "admin_privacy";
 
 export const MODULE_TAB_REQUIREMENTS = {
