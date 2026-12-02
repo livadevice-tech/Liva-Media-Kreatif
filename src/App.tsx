@@ -12,10 +12,11 @@ import { MobilePayrollList } from './components/admin/MobilePayrollList';
 import { InvoiceDashboard } from './components/InvoiceDashboard';
 import { FinanceDashboard } from './components/finance/FinanceDashboard';
 import { TaskManager } from './components/tasks/TaskManager';
-import { ToolsWorkspace } from './components/tools/ToolsWorkspace';
 import { PWAInstallPrompt } from './components/pwa/PWAInstallPrompt';
 import * as XLSX from "xlsx";
 import React, {
+  Suspense,
+  lazy,
   useState,
   useEffect,
   useRef,
@@ -23,6 +24,10 @@ import React, {
   useCallback,
   FormEvent,
 } from "react";
+
+const LazyToolsWorkspace = lazy(() =>
+  import('./components/tools/ToolsWorkspace').then((m) => ({ default: m.ToolsWorkspace })),
+);
 import { BrandFormEditor } from "./components/BrandFormEditor";
 import AnalysisPerformanceTab from "./components/reporting/AnalysisPerformanceTab";
 import { motion, AnimatePresence } from "motion/react";
@@ -14298,7 +14303,15 @@ export default function App() {
                     className="space-y-6 animate-fadeIn font-sans"
                     id="operator_tools_content"
                   >
-                    <ToolsWorkspace />
+                    <Suspense
+                      fallback={
+                        <div className="bg-white border border-slate-200/80 rounded-2xl p-12 flex items-center justify-center text-xs font-bold text-slate-400">
+                          Memuat Tools...
+                        </div>
+                      }
+                    >
+                      <LazyToolsWorkspace />
+                    </Suspense>
                   </div>
                 )}
                 {/* ==================== SUBTAB: SETTINGS CONFIGURATION ⚙️ ==================== */}

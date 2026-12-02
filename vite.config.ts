@@ -19,6 +19,9 @@ export default defineConfig(() => {
               if (id.includes('html2canvas') || id.includes('jspdf')) {
                 return 'vendor-export';
               }
+              if (id.includes('pdf-lib') || id.includes('pdfjs-dist')) {
+                return 'vendor-pdf';
+              }
               if (id.includes('lucide-react')) {
                 return 'vendor-icons';
               }
