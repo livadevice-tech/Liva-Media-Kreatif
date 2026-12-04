@@ -71,7 +71,7 @@ test("sidebar structure matches the 8 required categories and 22 ordered items",
   assert.equal(ALL_SIDEBAR_ITEMS.length, 22);
 });
 
-test("all 7 new placeholder pages are configured with exact empty state message", () => {
+test("all 6 remaining new placeholder pages are configured with exact empty state message", () => {
   const placeholderTitles = PLACEHOLDER_SIDEBAR_ITEMS.map((i) => i.label);
   assert.deepEqual(placeholderTitles, [
     "Live Operations",
@@ -80,7 +80,6 @@ test("all 7 new placeholder pages are configured with exact empty state message"
     "Evaluasi & SP",
     "Product Management",
     "Performance Analytics",
-    "Role & Permission",
   ]);
   assert.equal(
     PLACEHOLDER_EMPTY_STATE_MESSAGE,

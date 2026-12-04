@@ -14439,19 +14439,44 @@ export default function App() {
                           onClearAllData={handleClearAllData}
                         />
                       </div>
+                    </div>
+                  </div>
+                )}
 
+                {/* ==================== SUBTAB: ROLE & PERMISSION (MANAJEMEN AKSES ADMIN) ==================== */}
+                {(!loggedInAdminId ||
+                  authSession?.accessTabs?.includes("role_permission") ||
+                  authSession?.accessTabs?.includes("admin_privacy") ||
+                  (loggedInAdminId &&
+                    adminAccounts
+                      .find((a) => a.id === loggedInAdminId)
+                      ?.accessTabs.some((t) => t === "role_permission" || t === "admin_privacy"))) &&
+                  operatorTab === "role_permission" && (
+                  <div
+                    className="space-y-6 animate-fadeIn"
+                    id="operator_role_permission_content"
+                  >
+                    <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm relative overflow-hidden">
                       {/* ======= MANAJEMEN AKUN ADMIN TAMBAHAN ======= */}
-                      <div className="mt-8 pt-8 border-t border-slate-100">
-                        <div className="flex justify-between items-center mb-6">
-                          <div>
-                            <h4 className="text-base font-black text-slate-800 flex items-center gap-2">
-                              <Users className="w-5 h-5 text-indigo-500" />
-                              Manajemen Akses Admin (Sub-Akun)
-                            </h4>
-                            <p className="text-xs text-slate-500 font-semibold mt-1">
-                              Buat akun admin tambahan dengan kontrol akses
-                              halaman secara custom.
-                            </p>
+                      <div>
+                        <div className="flex flex-wrap justify-between items-center gap-3 pb-5 mb-6 border-b border-slate-100">
+                          <div className="flex items-start gap-3">
+                            <button
+                              onClick={() => setOperatorTab("dashboard_utama")}
+                              className="sm:hidden mt-0.5 p-1 bg-slate-100 text-slate-600 rounded-full hover:bg-slate-200 transition-colors shrink-0"
+                            >
+                              <ChevronLeft className="w-5 h-5" />
+                            </button>
+                            <div>
+                              <h4 className="text-base font-black text-slate-800 flex items-center gap-2">
+                                <Users className="w-5 h-5 text-indigo-500" />
+                                Manajemen Akses Admin (Sub-Akun)
+                              </h4>
+                              <p className="text-xs text-slate-500 font-semibold mt-1">
+                                Buat akun admin tambahan dengan kontrol akses
+                                halaman secara custom.
+                              </p>
+                            </div>
                           </div>
                           <button
                             onClick={() => {

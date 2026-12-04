@@ -319,7 +319,6 @@ export const SIDEBAR_NAVIGATION_GROUPS: SidebarCategoryGroup[] = [
         categoryKey: "cat-system",
         categoryLabel: "System Settings",
         icon: Shield,
-        isPlaceholder: true,
       },
       {
         tabId: "admin_privacy",
@@ -380,6 +379,10 @@ export function expandEffectiveAllowedTabs(rawAllowedTabs: readonly string[] | n
   // Preserve backward compatibility for accounts created before "settings" was split into Platform & Shift
   if (set.has("settings") && !set.has("shift_config")) {
     set.add("shift_config");
+  }
+  // Preserve backward compatibility for accounts created before sub-account management moved to Role & Permission
+  if (set.has("admin_privacy") && !set.has("role_permission")) {
+    set.add("role_permission");
   }
   return set;
 }
