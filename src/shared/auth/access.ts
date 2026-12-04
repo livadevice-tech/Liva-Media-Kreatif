@@ -5,7 +5,6 @@ export type AdminTab =
   | "task_management"
   | "live_operations"
   | "studio_management"
-  | "database_host"
   | "absensi"
   | "database"
   | "evaluasi_sp"
@@ -35,7 +34,6 @@ export const MODULE_TAB_REQUIREMENTS = {
     "absensi",
     "rekap_gaji",
     "database",
-    "database_host",
     "evaluasi_sp",
     "credentials",
     "settings",

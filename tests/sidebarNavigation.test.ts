@@ -15,7 +15,7 @@ import {
 import { PLACEHOLDER_EMPTY_STATE_MESSAGE } from "../src/components/admin/ModulePlaceholderPage";
 import { canAccessAnyTab, MODULE_TAB_REQUIREMENTS } from "../src/shared/auth/access";
 
-test("sidebar structure matches the 8 required categories and 22 ordered items", () => {
+test("sidebar structure matches the 8 required categories and 21 ordered items", () => {
   const expectedStructure = [
     {
       label: "OVERVIEW",
@@ -28,7 +28,6 @@ test("sidebar structure matches the 8 required categories and 22 ordered items",
     {
       label: "HUMAN RESOURCES",
       items: [
-        "Database Host",
         "Kalender Kerja Host",
         "Absensi Host",
         "Evaluasi & SP",
@@ -68,15 +67,14 @@ test("sidebar structure matches the 8 required categories and 22 ordered items",
   }));
 
   assert.deepEqual(actualStructure, expectedStructure);
-  assert.equal(ALL_SIDEBAR_ITEMS.length, 22);
+  assert.equal(ALL_SIDEBAR_ITEMS.length, 21);
 });
 
-test("all 6 remaining new placeholder pages are configured with exact empty state message", () => {
+test("all 5 remaining new placeholder pages are configured with exact empty state message", () => {
   const placeholderTitles = PLACEHOLDER_SIDEBAR_ITEMS.map((i) => i.label);
   assert.deepEqual(placeholderTitles, [
     "Live Operations",
     "Studio Management",
-    "Database Host",
     "Evaluasi & SP",
     "Product Management",
     "Performance Analytics",

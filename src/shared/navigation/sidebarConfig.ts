@@ -19,7 +19,6 @@ import {
   Shield,
   ShieldCheck,
   TrendingUp,
-  Users,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -133,16 +132,6 @@ export const SIDEBAR_NAVIGATION_GROUPS: SidebarCategoryGroup[] = [
     key: "cat-hr",
     label: "HUMAN RESOURCES",
     items: [
-      {
-        tabId: "database_host",
-        label: "Database Host",
-        pageTitle: "Database Host",
-        path: "/admin/database-host",
-        categoryKey: "cat-hr",
-        categoryLabel: "Human Resources",
-        icon: Users,
-        isPlaceholder: true,
-      },
       {
         tabId: "absensi",
         label: "Kalender Kerja Host",
