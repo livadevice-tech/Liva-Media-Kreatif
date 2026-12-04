@@ -30,7 +30,7 @@ test("sidebar structure matches the 8 required categories and 21 ordered items",
       items: [
         "Kalender Kerja Host",
         "Absensi Host",
-        "Evaluasi & SP",
+        "Monitoring Host",
         "Kredensial Host",
       ],
     },
@@ -75,7 +75,7 @@ test("all 5 remaining new placeholder pages are configured with exact empty stat
   assert.deepEqual(placeholderTitles, [
     "Live Operations",
     "Studio Management",
-    "Evaluasi & SP",
+    "Monitoring Host",
     "Product Management",
     "Performance Analytics",
   ]);

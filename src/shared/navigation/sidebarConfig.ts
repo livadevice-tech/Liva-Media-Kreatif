@@ -1,4 +1,5 @@
 import {
+  Activity,
   BarChart3,
   BookOpen,
   Briefcase,
@@ -9,7 +10,6 @@ import {
   Clock,
   DollarSign,
   FileText,
-  FileWarning,
   Layers,
   LayoutDashboard,
   LineChart,
@@ -152,12 +152,12 @@ export const SIDEBAR_NAVIGATION_GROUPS: SidebarCategoryGroup[] = [
       },
       {
         tabId: "evaluasi_sp",
-        label: "Evaluasi & SP",
-        pageTitle: "Evaluasi & SP",
-        path: "/admin/evaluasi-sp",
+        label: "Monitoring Host",
+        pageTitle: "Monitoring Host",
+        path: "/admin/monitoring-host",
         categoryKey: "cat-hr",
         categoryLabel: "Human Resources",
-        icon: FileWarning,
+        icon: Activity,
         isPlaceholder: true,
       },
       {
