@@ -11,6 +11,7 @@ export type NavItem = {
   key?: string;
   category?: string;
   badgeCount?: number;
+  isPlaceholder?: boolean;
 };
 
 type MobileAdminNavProps = {
@@ -239,7 +240,7 @@ export const MobileAdminNav: React.FC<MobileAdminNavProps> = ({
                           </span>
                         </div>
                         
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2">
                           {item.badgeCount !== undefined &&
                             item.badgeCount > 0 && (
                               <span
@@ -252,6 +253,17 @@ export const MobileAdminNav: React.FC<MobileAdminNavProps> = ({
                                 {item.badgeCount}
                               </span>
                             )}
+                          {item.isPlaceholder && item.badgeCount === undefined && (
+                            <span
+                              className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-md ${
+                                isActive
+                                  ? "bg-white/20 text-white"
+                                  : "bg-slate-100 text-slate-400"
+                              }`}
+                            >
+                              Soon
+                            </span>
+                          )}
                           <ChevronRight
                             className={`w-4 h-4 ${
                               isActive ? "text-indigo-200" : "text-slate-300"
