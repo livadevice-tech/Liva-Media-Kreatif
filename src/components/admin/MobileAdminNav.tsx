@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { LayoutDashboard, Users, Briefcase, Menu, X, ChevronRight, LineChart, LogOut } from "lucide-react";
+import { LayoutDashboard, Users, Menu, X, ChevronRight, ChevronDown, ChevronUp, LineChart, LogOut } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import { DEFAULT_EXPANDED_SIDEBAR_CATEGORIES } from "../../shared/navigation/sidebarConfig";
 
 export type NavItem = {
   tabId?: string;
@@ -14,7 +15,7 @@ export type NavItem = {
 
 type MobileAdminNavProps = {
   activeTab: string;
-  onTabChange: (tabId: string) => void;
+  onTabChange: (tabId: any) => void;
   filteredItems: NavItem[];
   loggedInAdminName?: string;
   onLogout?: () => void;
@@ -28,6 +29,9 @@ export const MobileAdminNav: React.FC<MobileAdminNavProps> = ({
   onLogout,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    ...DEFAULT_EXPANDED_SIDEBAR_CATEGORIES,
+  });
 
   // Candidate quick access tabs for the bottom nav
   const defaultBottomNavItems = [
@@ -172,19 +176,36 @@ export const MobileAdminNav: React.FC<MobileAdminNavProps> = ({
                 <div className="space-y-1">
                   {filteredItems.map((item, idx) => {
                     if (item.type === "header") {
+                      const groupKey = item.key || `group-${idx}`;
+                      const isExpanded = expandedGroups[groupKey] !== false;
                       return (
-                        <div
-                          key={`header-${item.key || idx}`}
-                          className="pt-4 pb-2 px-3 mt-2 first:mt-0"
+                        <button
+                          key={`header-${groupKey}`}
+                          type="button"
+                          onClick={() =>
+                            setExpandedGroups((prev) => ({
+                              ...prev,
+                              [groupKey]: !isExpanded,
+                            }))
+                          }
+                          className="w-full pt-4 pb-2 px-3 mt-2 first:mt-0 flex items-center justify-between text-left"
                         >
                           <h4 className="text-[10px] uppercase font-black tracking-widest text-slate-400">
                             {item.label}
                           </h4>
-                        </div>
+                          {isExpanded ? (
+                            <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                          )}
+                        </button>
                       );
                     }
 
                     if (!item.tabId) return null;
+                    if (item.category && expandedGroups[item.category] === false) {
+                      return null;
+                    }
 
                     const isActive = activeTab === item.tabId;
                     const Icon = item.icon;
@@ -193,25 +214,25 @@ export const MobileAdminNav: React.FC<MobileAdminNavProps> = ({
                       <button
                         key={item.tabId}
                         onClick={() => handleTabClick(item.tabId as string)}
-                        className={`w-full flex items-center justify-between px-3 py-3.5 rounded-2xl transition-all ${
+                        className={`w-full flex items-center justify-between px-3 py-3 rounded-2xl transition-all ${
                           isActive
-                            ? "bg-indigo-50 text-indigo-700"
+                            ? "bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-sm"
                             : "bg-transparent text-slate-700 hover:bg-slate-50 active:bg-slate-100"
                         }`}
                       >
                         <div className="flex items-center gap-3">
                           <div
-                            className={`flex items-center justify-center w-10 h-10 rounded-xl ${
+                            className={`flex items-center justify-center w-9 h-9 rounded-xl ${
                               isActive
-                                ? "bg-white text-indigo-600 shadow-sm"
+                                ? "bg-white/20 text-white"
                                 : "bg-slate-100 text-slate-500"
                             }`}
                           >
-                            {Icon && <Icon className="w-5 h-5" />}
+                            {Icon && <Icon className="w-4 h-4" />}
                           </div>
                           <span
-                            className={`text-sm font-bold ${
-                              isActive ? "text-indigo-900" : "text-slate-700"
+                            className={`text-xs font-bold ${
+                              isActive ? "text-white" : "text-slate-700"
                             }`}
                           >
                             {item.label}
@@ -221,13 +242,19 @@ export const MobileAdminNav: React.FC<MobileAdminNavProps> = ({
                         <div className="flex items-center gap-3">
                           {item.badgeCount !== undefined &&
                             item.badgeCount > 0 && (
-                              <span className="bg-rose-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
+                              <span
+                                className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                                  isActive
+                                    ? "bg-white/20 text-white"
+                                    : "bg-rose-500 text-white"
+                                }`}
+                              >
                                 {item.badgeCount}
                               </span>
                             )}
                           <ChevronRight
                             className={`w-4 h-4 ${
-                              isActive ? "text-indigo-400" : "text-slate-300"
+                              isActive ? "text-indigo-200" : "text-slate-300"
                             }`}
                           />
                         </div>

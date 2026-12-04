@@ -2,37 +2,66 @@ import type { AuthSession } from "./session";
 
 export type AdminTab =
   | "dashboard_utama"
-  | "finance_dashboard"
   | "task_management"
+  | "live_operations"
+  | "studio_management"
+  | "database_host"
   | "absensi"
-  | "rekap_gaji"
   | "database"
-  | "sheets"
+  | "evaluasi_sp"
   | "credentials"
-  | "settings"
   | "data_brand"
+  | "product_management"
   | "brand_resources"
+  | "performance_analytics"
   | "reporting_brand"
+  | "finance_dashboard"
   | "invoice"
-  | "leads"
-  | "copilot"
+  | "rekap_gaji"
   | "tools"
-  | "admin_privacy";
+  | "settings"
+  | "shift_config"
+  | "role_permission"
+  | "admin_privacy"
+  | "sheets"
+  | "leads"
+  | "copilot";
 
 export const MODULE_TAB_REQUIREMENTS = {
-  adminAccounts: ["admin_privacy"],
-  hosts: ["dashboard_utama", "finance_dashboard", "absensi", "rekap_gaji", "database", "credentials", "settings", "task_management"],
+  adminAccounts: ["admin_privacy", "role_permission"],
+  hosts: [
+    "dashboard_utama",
+    "finance_dashboard",
+    "absensi",
+    "rekap_gaji",
+    "database",
+    "database_host",
+    "evaluasi_sp",
+    "credentials",
+    "settings",
+    "shift_config",
+    "task_management",
+  ],
   logs: ["dashboard_utama", "finance_dashboard", "absensi", "rekap_gaji", "database"],
-  schedules: ["dashboard_utama", "absensi", "rekap_gaji", "database"],
+  schedules: ["dashboard_utama", "absensi", "rekap_gaji", "database", "live_operations", "studio_management"],
   alerts: ["dashboard_utama", "copilot"],
-  clientBrands: ["dashboard_utama", "finance_dashboard", "data_brand", "brand_resources", "reporting_brand", "invoice"],
+  clientBrands: [
+    "dashboard_utama",
+    "finance_dashboard",
+    "data_brand",
+    "product_management",
+    "brand_resources",
+    "performance_analytics",
+    "reporting_brand",
+    "invoice",
+  ],
   clientLeads: ["leads"],
-  clientReporting: ["reporting_brand"],
-  reportingBrand: ["reporting_brand"],
+  clientReporting: ["reporting_brand", "performance_analytics"],
+  reportingBrand: ["reporting_brand", "performance_analytics"],
   invoice: ["invoice", "finance_dashboard"],
   tasks: ["task_management", "dashboard_utama"],
   signatures: ["tools", "dashboard_utama"],
-  settings: ["settings", "sheets"],
+  settings: ["settings", "shift_config", "sheets"],
   chat: ["copilot"],
   ai: ["copilot"],
 } as const satisfies Record<string, readonly AdminTab[]>;
@@ -43,6 +72,10 @@ export function canAccessAnyTab(
 ): boolean {
   if (!accessTabs || accessTabs.length === 0) return false;
   const allowed = new Set(accessTabs);
+  // Backward compatibility: existing sub-admins granted "settings" also cover "shift_config"
+  if (allowed.has("settings")) {
+    allowed.add("shift_config");
+  }
   return requiredTabs.some((tab) => allowed.has(tab));
 }
 

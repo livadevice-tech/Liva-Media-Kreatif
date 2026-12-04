@@ -89,6 +89,7 @@ interface SettingsMetadataPanelsProps {
     onConfirm: () => void,
     type?: "danger" | "warning" | "info",
   ) => void;
+  section?: "all" | "platform" | "shift";
 }
 
 // Natural Indonesian sort: handles "A1", "A2", "A10" and case-insensitive naming properly
@@ -155,7 +156,10 @@ export function SettingsMetadataPanels({
   editingStudioRadius,
   setEditingStudioRadius,
   onRequestConfirm,
+  section = "all",
 }: SettingsMetadataPanelsProps) {
+  const showPlatformSection = section === "all" || section === "platform";
+  const showShiftSection = section === "all" || section === "shift";
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Search filter states
@@ -559,7 +563,11 @@ export function SettingsMetadataPanels({
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="text-base md:text-lg font-extrabold text-slate-800 tracking-tight">
-                  Pengaturan Struktur & Metadata Agency
+                  {section === "platform"
+                    ? "Platform & Integrasi Agency"
+                    : section === "shift"
+                      ? "Shift & Konfigurasi Operasional"
+                      : "Pengaturan Struktur & Metadata Agency"}
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-indigo-50 text-indigo-700 border border-indigo-200/80">
                   Live Agent System
@@ -594,6 +602,7 @@ export function SettingsMetadataPanels({
       </div>
 
       {/* ================= LOGO AGENCY PANEL ================= */}
+      {showPlatformSection && (
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 md:p-6" id="setting_logo_panel">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
           <div className="flex items-center gap-2.5">
@@ -695,11 +704,14 @@ export function SettingsMetadataPanels({
           </div>
         </div>
       </div>
+      )}
 
-      {/* ================= 4 METADATA PANELS GRID ================= */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-start">
+      {/* ================= METADATA PANELS GRID ================= */}
+      <div className={`grid grid-cols-1 md:grid-cols-2 ${section === "all" ? "xl:grid-cols-4" : ""} gap-5 items-start`}>
         
         {/* ================= 1. NAMA PLATFORM ================= */}
+        {showPlatformSection && (
+        <>
         <div
           className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-sm transition-all p-4 flex flex-col"
           id="setting_platform_panel"
@@ -1018,8 +1030,12 @@ export function SettingsMetadataPanels({
             )}
           </div>
         </div>
+        </>
+        )}
 
         {/* ================= 3. JENIS SESI SHIFT ================= */}
+        {showShiftSection && (
+        <>
         <div
           className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-sm transition-all p-4 flex flex-col"
           id="setting_shift_panel"
@@ -1491,6 +1507,8 @@ export function SettingsMetadataPanels({
             )}
           </div>
         </div>
+        </>
+        )}
 
       </div>
     </div>

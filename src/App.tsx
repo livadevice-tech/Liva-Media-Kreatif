@@ -159,6 +159,20 @@ import { DoubleDatePicker } from "./components/DoubleDatePicker";
 import { CustomSelect } from "./components/ui/CustomSelect";
 import { CustomDatePicker } from "./components/ui/CustomDatePicker";
 import { MobileAdminNav } from "./components/admin/MobileAdminNav";
+import { ModulePlaceholderPage } from "./components/admin/ModulePlaceholderPage";
+import { WorkspaceBreadcrumb } from "./components/admin/WorkspaceBreadcrumb";
+import {
+  ALL_SIDEBAR_TAB_IDS,
+  DEFAULT_EXPANDED_SIDEBAR_CATEGORIES,
+  PLACEHOLDER_SIDEBAR_ITEMS,
+  SIDEBAR_NAVIGATION_GROUPS,
+  SIDEBAR_TAB_LABEL_MAP,
+  buildFlatSidebarNavItems,
+  expandEffectiveAllowedTabs,
+  getAdminTabFromPath,
+  getPathForAdminTab,
+  getSidebarItemMeta,
+} from "./shared/navigation/sidebarConfig";
 import { ActivityLogsTable } from "./components/admin/ActivityLogsTable";import {
   formatDateYYYYMMDD,
   formatDateUI,
@@ -1027,8 +1041,16 @@ export default function App() {
         if (session.role === "master" || session.role === "admin") {
           setIsOperatorLoggedIn(true);
           setLoggedInAdminId(session.role === "admin" ? session.subjectId : null);
+          const urlTab = getAdminTabFromPath(window.location.pathname);
           if (session.accessTabs?.length) {
-            setOperatorTab(session.accessTabs[0] as AdminTab);
+            const effectiveAllowed = expandEffectiveAllowedTabs(session.accessTabs);
+            if (urlTab && effectiveAllowed?.has(urlTab)) {
+              setOperatorTab(urlTab);
+            } else {
+              setOperatorTab(session.accessTabs[0] as AdminTab);
+            }
+          } else if (urlTab) {
+            setOperatorTab(urlTab);
           }
         }
       })
@@ -1432,6 +1454,12 @@ export default function App() {
         setShowPublicBrandResources(false);
       }
       
+      const adminRouteTab = getAdminTabFromPath(path);
+      if (adminRouteTab) {
+        setActiveRole("operator");
+        setOperatorTab(adminRouteTab);
+      }
+
       const match = path.match(/\/login\/(admin|host|brand)/) || (path === '/brand' ? [null, 'brand'] : null);
       if (match) {
         const role =
@@ -2276,23 +2304,9 @@ export default function App() {
 
   // --- OPERATOR SYSTEM CONSTANTS & SALARY RECAP ---
   const [credentialsSubTab, setCredentialsSubTab] = useState<"host_list" | "activity_logs" | "violations">("host_list");
-  const [operatorTab, setOperatorTab] = useState<
-    | "dashboard_utama"
-    | "finance_dashboard"
-    | "task_management"
-    | "absensi"
-    | "rekap_gaji"
-    | "database"
-    | "credentials"
-    | "settings"
-    | "data_brand"
-    | "brand_resources"
-    | "reporting_brand"
-    | "invoice"
-    | "leads"
-    | "tools"
-    | "admin_privacy"
-  >("dashboard_utama");
+  const [operatorTab, setOperatorTab] = useState<AdminTab>(
+    () => getAdminTabFromPath(window.location.pathname) || "dashboard_utama",
+  );
   const [operatorReportingTab, setOperatorReportingTab] =
     useState<ReportingTab>("live");
   const [brandDataTab, setBrandDataTab] = useState<"active" | "inactive">(
@@ -3932,14 +3946,7 @@ export default function App() {
   // Sidebar Category Toggle State
   const [expandedCategories, setExpandedCategories] = useState<
     Record<string, boolean>
-  >({
-    "cat-tasks": true,
-    "cat-host": true,
-    "cat-client": true,
-    "cat-finance": true,
-    "cat-tools": true,
-    "cat-system": true,
-  });
+  >(() => ({ ...DEFAULT_EXPANDED_SIDEBAR_CATEGORIES }));
 
   // Sorting & Column Widths states for Salary Recap Table
   const [salarySortKey, setSalarySortKey] = useState<string>("name");
@@ -5435,30 +5442,7 @@ export default function App() {
 
 
   const adminNavItems = useMemo(() => {
-    const allItems = [
-      { tabId: "dashboard_utama", label: "Dashboard Utama", icon: LayoutDashboard },
-      { type: "header", label: "Tugas & Tim", key: "cat-tasks" },
-      { tabId: "task_management", label: "Task Management", icon: CheckSquare, category: "cat-tasks" },
-      { type: "header", label: "Manajemen Host", key: "cat-host" },
-      { tabId: "absensi", label: "Calender Kerja Host", icon: Calendar, category: "cat-host" },
-      { tabId: "database", label: "Database Absen", badgeCount: dbActiveBaseLogs.length, icon: ClipboardList, category: "cat-host" },
-      { tabId: "credentials", label: "Kredensial Host", icon: ShieldCheck, category: "cat-host" },
-      { type: "header", label: "Manajemen Client", key: "cat-client" },
-      { tabId: "data_brand", label: "Data Brand", icon: Briefcase, category: "cat-client" },
-      { tabId: "brand_resources", label: "Panduan & Script", icon: BookOpen, category: "cat-client" },
-      { tabId: "reporting_brand", label: "Reporting Brand (Upload)", icon: LineChart, category: "cat-client" },
-      { type: "header", label: "Finance", key: "cat-finance" },
-      { tabId: "finance_dashboard", label: "Finance Dashboard", icon: BarChart3, category: "cat-finance" },
-      { tabId: "invoice", label: "Billing & Invoice", icon: FileText, category: "cat-finance" },
-      { tabId: "rekap_gaji", label: "Payroll", icon: DollarSign, category: "cat-finance" },
-      { type: "header", label: "Tools", key: "cat-tools" },
-      { tabId: "tools", label: "Tools", icon: Wrench, category: "cat-tools" },
-      { type: "header", label: "Sistem & Integrasi", key: "cat-system" },
-      { tabId: "settings", label: "Platform & Shift", icon: Sliders, category: "cat-system" },
-      { tabId: "admin_privacy", label: "Privasi Master Admin", icon: Lock, category: "cat-system" }
-    ];
-
-    let allowedTabs = null;
+    let allowedTabs: readonly string[] | null = null;
     if (loggedInAdminId) {
       allowedTabs = authSession?.role === "admin" ? authSession.accessTabs ?? null : null;
       if (!allowedTabs) {
@@ -5467,19 +5451,22 @@ export default function App() {
       }
     }
 
-    const filtered = allItems.filter((item) => {
-      if (item.type === "header") return true;
-      if (allowedTabs && item.tabId && !allowedTabs.includes(item.tabId)) return false;
-      return true;
-    });
-
-    return filtered.filter((item) => {
-      if (item.type === "header") {
-        return filtered.some((child) => child.category === item.key);
-      }
-      return true;
+    return buildFlatSidebarNavItems({
+      allowedTabs,
+      badgeCounts: {
+        database: dbActiveBaseLogs.length,
+      },
     });
   }, [authSession, loggedInAdminId, adminAccounts, dbActiveBaseLogs.length]);
+
+  // Synchronize browser URL route with active operatorTab when operator is logged in
+  useEffect(() => {
+    if (!isOperatorLoggedIn || showPublicBrandResources) return;
+    const targetPath = getPathForAdminTab(operatorTab);
+    if (targetPath && window.location.pathname !== targetPath) {
+      window.history.pushState({}, "", targetPath);
+    }
+  }, [isOperatorLoggedIn, operatorTab, showPublicBrandResources]);
 
   // Ensure active tab is within allowed tabs for restricted sub-admins
   useEffect(() => {
@@ -6835,8 +6822,8 @@ export default function App() {
                           isSidebarVisible ? "justify-between px-3.5 py-2.5" : "justify-center p-2.5"
                         } rounded-xl text-xs font-bold transition-all duration-200 relative group cursor-pointer border-0 text-left overflow-hidden ${
                           isActive
-                            ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-500/20"
-                            : "text-slate-600 hover:text-indigo-600 hover:bg-slate-100/80"
+                            ? "bg-gradient-to-r from-indigo-600 via-purple-600 to-blue-600 text-white shadow-md shadow-indigo-500/20"
+                            : "text-slate-600 hover:text-indigo-600 hover:bg-indigo-50/60"
                         }`}
                       >
                         <div className={`flex items-center ${isSidebarVisible ? "gap-3" : "justify-center"} relative z-10 w-full`}>
@@ -6910,10 +6897,12 @@ export default function App() {
                     {isSidebarVisible && (
                       <div className="overflow-hidden">
                         <h5 className="text-[11px] font-bold text-slate-800 leading-none truncate">
-                          Agency Operator
+                          {authSession?.role === "master"
+                            ? "Master Admin"
+                            : adminAccounts.find((a) => a.id === loggedInAdminId)?.name || "Agency Operator"}
                         </h5>
                         <span className="text-[9px] text-indigo-600 font-bold tracking-wide">
-                          Studio Aktif
+                          {authSession?.role === "master" ? "Super Administrator" : "Studio Aktif"}
                         </span>
                       </div>
                     )}
@@ -6981,12 +6970,35 @@ export default function App() {
               className="flex-1 min-h-screen flex flex-col bg-[#fafafc] min-w-0 overflow-x-hidden"
               id="operator_workspace"
             >
+              {/* MOBILE TOP NAVBAR & BREADCRUMB */}
+              {(() => {
+                const currentNavMeta = getSidebarItemMeta(operatorTab);
+                const categoryLabel = currentNavMeta?.categoryLabel || "Overview";
+                const pageTitle =
+                  operatorTab === "rekap_gaji"
+                    ? payrollSubTab === "thr_management"
+                      ? "Manajemen THR"
+                      : payrollSubTab === "overtime_management"
+                        ? "Manajemen Lembur"
+                        : currentNavMeta?.pageTitle || "Payroll"
+                    : currentNavMeta?.pageTitle || "Dashboard Utama";
+                return (
+                  <div className="md:hidden bg-white border-b border-slate-100 px-4 py-3 sticky top-0 z-40">
+                    <WorkspaceBreadcrumb
+                      categoryLabel={categoryLabel}
+                      pageTitle={pageTitle}
+                      onNavigateHome={() => setOperatorTab("dashboard_utama")}
+                    />
+                  </div>
+                );
+              })()}
+
               {/* WORKSPACE TOPBAR CONTROL BOARD */}
               <header
                 className="bg-white border-b border-slate-100 h-16 px-6 hidden md:flex items-center justify-between sticky top-0 z-40"
                 id="workspace_topbar"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3.5">
                   {/* Sidebar Toggle Trigger */}
                   <button
                     type="button"
@@ -7001,59 +7013,32 @@ export default function App() {
                     <Menu className="w-4 h-4 hover:scale-105 active:scale-95 transition-transform" />
                   </button>
 
-                  <h1 className="text-sm font-black text-slate-900 font-sans flex items-center gap-2">
-                    {operatorTab === "dashboard_utama" && (
-                      <span>Executive Intelligence Dashboard</span>
-                    )}
-                    {operatorTab === "finance_dashboard" && (
-                      <span>Finance Dashboard & Arus Kas</span>
-                    )}
-                    {operatorTab === "absensi" && (
-                      <span>Calender Kerja Host</span>
-                    )}
-                    {operatorTab === "rekap_gaji" && (
-                      <span>
-                        {payrollSubTab === "thr_management"
+                  {(() => {
+                    const currentNavMeta = getSidebarItemMeta(operatorTab);
+                    const categoryLabel = currentNavMeta?.categoryLabel || "Overview";
+                    const dynamicTitle =
+                      operatorTab === "rekap_gaji"
+                        ? payrollSubTab === "thr_management"
                           ? "Manajemen Tunjangan Hari Raya (THR)"
                           : payrollSubTab === "overtime_management"
                             ? "Manajemen Lembur Host"
-                            : "Payroll & Penggajian Host"}
-                      </span>
-                    )}
-                    {operatorTab === "database" && (
-                      <span>Database Logs Kehadiran</span>
-                    )}
-                    {operatorTab === "data_brand" && (
-                      <span>Manajemen Data Brand Klien</span>
-                    )}
-                    {operatorTab === "brand_resources" && (
-                      <span>Manajemen Panduan & Script Publik</span>
-                    )}
-                    {operatorTab === "reporting_brand" && (
-                      <span>Reporting Eksternal Brand</span>
-                    )}
-                    {operatorTab === "task_management" && (
-                      <span>Task Management & Operasional Tim</span>
-                    )}
-                    {operatorTab === "invoice" && (
-                      <span>Billing & Invoice</span>
-                    )}
-                    {operatorTab === "leads" && (
-                      <span>Leads & Calon Klien</span>
-                    )}
-                    {operatorTab === "tools" && (
-                      <span>Tools</span>
-                    )}
-                    {operatorTab === "settings" && (
-                      <span>Pengaturan Platform & Shift Siaran</span>
-                    )}
-                    {operatorTab === "credentials" && (
-                      <span>Kredensial Login Streamer</span>
-                    )}
-                    {operatorTab === "admin_privacy" && (
-                      <span>Privasi Akun Master Admin</span>
-                    )}
-                  </h1>
+                            : "Payroll & Penggajian Host"
+                        : operatorTab === "leads"
+                          ? "Leads & Calon Klien"
+                          : currentNavMeta?.pageTitle || "Dashboard Utama";
+                    return (
+                      <div className="flex flex-col justify-center">
+                        <WorkspaceBreadcrumb
+                          categoryLabel={categoryLabel}
+                          pageTitle={currentNavMeta?.label || dynamicTitle}
+                          onNavigateHome={() => setOperatorTab("dashboard_utama")}
+                        />
+                        <h1 className="text-sm font-black text-slate-900 font-sans leading-tight mt-0.5">
+                          <span>{dynamicTitle}</span>
+                        </h1>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="flex items-center gap-4">
@@ -14314,13 +14299,26 @@ export default function App() {
                     </Suspense>
                   </div>
                 )}
-                {/* ==================== SUBTAB: SETTINGS CONFIGURATION ⚙️ ==================== */}
-                {operatorTab === "settings" && (
+                {/* ==================== PLACEHOLDER PAGES FOR NEW MODULES ==================== */}
+                {PLACEHOLDER_SIDEBAR_ITEMS.map((placeholderItem) =>
+                  operatorTab === placeholderItem.tabId ? (
+                    <ModulePlaceholderPage
+                      key={placeholderItem.tabId}
+                      title={placeholderItem.pageTitle}
+                      categoryLabel={placeholderItem.categoryLabel}
+                      icon={placeholderItem.icon}
+                      onNavigateHome={() => setOperatorTab("dashboard_utama")}
+                    />
+                  ) : null,
+                )}
+                {/* ==================== SUBTAB: PLATFORM & INTEGRASI / SHIFT & KONFIGURASI ⚙️ ==================== */}
+                {(operatorTab === "settings" || operatorTab === "shift_config") && (
                   <div
                     className="space-y-6 animate-fadeIn font-sans"
                     id="operator_settings_content"
                   >
                     <SettingsMetadataPanels
+                      section={operatorTab === "shift_config" ? "shift" : "platform"}
                       agencyLogoUrl={agencyLogoUrl}
                       setAgencyLogoUrl={setAgencyLogoUrl}
                       platforms={platforms}
@@ -14648,22 +14646,7 @@ export default function App() {
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        const allSidebarTabIds = [
-                                          "dashboard_utama",
-                                          "task_management",
-                                          "absensi",
-                                          "rekap_gaji",
-                                          "database",
-                                          "credentials",
-                                          "data_brand",
-                                          "brand_resources",
-                                          "reporting_brand",
-                                          "invoice",
-                                          "tools",
-                                          "settings",
-                                          "admin_privacy",
-                                        ];
-                                        setNewAdminAccess(allSidebarTabIds);
+                                        setNewAdminAccess([...ALL_SIDEBAR_TAB_IDS]);
                                       }}
                                       className="px-2.5 py-1 text-[11px] font-bold text-indigo-600 bg-white hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer border border-indigo-200 shadow-2xs"
                                     >
@@ -14680,113 +14663,14 @@ export default function App() {
                                 </div>
 
                                 <div className="space-y-3.5">
-                                  {[
-                                    {
-                                      categoryTitle: "DASHBOARD",
-                                      items: [
-                                        {
-                                          id: "dashboard_utama",
-                                          label: "Dashboard Utama",
-                                          icon: LayoutDashboard,
-                                        },
-                                      ],
-                                    },
-                                    {
-                                      categoryTitle: "TUGAS & TIM",
-                                      items: [
-                                        {
-                                          id: "task_management",
-                                          label: "Task Management",
-                                          icon: CheckSquare,
-                                        },
-                                      ],
-                                    },
-                                    {
-                                      categoryTitle: "MANAJEMEN HOST",
-                                      items: [
-                                        {
-                                          id: "absensi",
-                                          label: "Calender Kerja Host",
-                                          icon: Calendar,
-                                        },
-                                        {
-                                          id: "database",
-                                          label: "Database Absen",
-                                          icon: ClipboardList,
-                                        },
-                                        {
-                                          id: "credentials",
-                                          label: "Kredensial Host",
-                                          icon: ShieldCheck,
-                                        },
-                                      ],
-                                    },
-                                    {
-                                      categoryTitle: "MANAJEMEN CLIENT",
-                                      items: [
-                                        {
-                                          id: "data_brand",
-                                          label: "Data Brand",
-                                          icon: Briefcase,
-                                        },
-                                        {
-                                          id: "brand_resources",
-                                          label: "Panduan & Script",
-                                          icon: BookOpen,
-                                        },
-                                        {
-                                          id: "reporting_brand",
-                                          label: "Reporting Brand (Upload)",
-                                          icon: LineChart,
-                                        },
-                                      ],
-                                    },
-                                    {
-                                      categoryTitle: "FINANCE",
-                                      items: [
-                                        {
-                                          id: "finance_dashboard",
-                                          label: "Finance Dashboard",
-                                          icon: BarChart3,
-                                        },
-                                        {
-                                          id: "invoice",
-                                          label: "Billing & Invoice",
-                                          icon: FileText,
-                                        },
-                                        {
-                                          id: "rekap_gaji",
-                                          label: "Payroll",
-                                          icon: DollarSign,
-                                        },
-                                      ],
-                                    },
-                                    {
-                                      categoryTitle: "TOOLS",
-                                      items: [
-                                        {
-                                          id: "tools",
-                                          label: "Tools",
-                                          icon: Wrench,
-                                        },
-                                      ],
-                                    },
-                                    {
-                                      categoryTitle: "SISTEM & INTEGRASI",
-                                      items: [
-                                        {
-                                          id: "settings",
-                                          label: "Platform & Shift",
-                                          icon: Sliders,
-                                        },
-                                        {
-                                          id: "admin_privacy",
-                                          label: "Privasi Master Admin",
-                                          icon: Lock,
-                                        },
-                                      ],
-                                    },
-                                  ].map((group) => {
+                                  {SIDEBAR_NAVIGATION_GROUPS.map((navGroup) => ({
+                                    categoryTitle: navGroup.label,
+                                    items: navGroup.items.map((item) => ({
+                                      id: item.tabId,
+                                      label: item.label,
+                                      icon: item.icon,
+                                    })),
+                                  })).map((group) => {
                                     const groupItemIds = group.items.map((i) => i.id);
                                     const isGroupAllSelected = groupItemIds.every((id) =>
                                       newAdminAccess.includes(id),
@@ -15041,28 +14925,12 @@ export default function App() {
                                     </span>
                                   ) : (
                                     ad.accessTabs.map((tab) => {
-                                      const labelMap: Record<string, string> = {
-                                        dashboard_utama: "Dashboard Utama",
-                                        finance_dashboard: "Finance Dashboard",
-                                        task_management: "Task Management",
-                                        absensi: "Calender Kerja Host",
-                                        rekap_gaji: "Payroll",
-                                        database: "Database Absen",
-                                        credentials: "Kredensial Host",
-                                        data_brand: "Data Brand",
-                                        brand_resources: "Panduan & Script",
-                                        reporting_brand: "Reporting Brand (Upload)",
-                                        invoice: "Billing & Invoice",
-                                        tools: "Tools",
-                                        settings: "Platform & Shift",
-                                        admin_privacy: "Privasi Master Admin",
-                                      };
                                       return (
                                         <span
                                           key={tab}
                                           className="text-[9px] bg-indigo-50 text-indigo-700 border border-indigo-100/70 px-2 py-0.5 rounded font-semibold"
                                         >
-                                          {labelMap[tab] || tab.replace(/_/g, " ")}
+                                          {SIDEBAR_TAB_LABEL_MAP[tab] || tab.replace(/_/g, " ")}
                                         </span>
                                       );
                                     })
