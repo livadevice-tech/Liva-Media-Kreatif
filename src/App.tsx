@@ -161,6 +161,15 @@ import { CustomDatePicker } from "./components/ui/CustomDatePicker";
 import { MobileAdminNav } from "./components/admin/MobileAdminNav";
 import { ModulePlaceholderPage } from "./components/admin/ModulePlaceholderPage";
 import { WorkspaceBreadcrumb } from "./components/admin/WorkspaceBreadcrumb";
+import { CheckoutConfigModal } from "./components/admin/CheckoutConfigModal";
+import { CheckoutDetailModal } from "./components/admin/CheckoutDetailModal";
+import {
+  CHECKOUT_CONFIG_SETTING_KEY,
+  DEFAULT_CHECKOUT_FORM_CONFIG,
+  getAttendanceCheckState,
+  normalizeCheckoutConfig,
+  type CheckoutFormConfig,
+} from "./shared/utils/checkoutConfig";
 import {
   ALL_SIDEBAR_TAB_IDS,
   DEFAULT_EXPANDED_SIDEBAR_CATEGORIES,
@@ -1020,6 +1029,74 @@ export default function App() {
   const [isOperatorLoggedIn, setIsOperatorLoggedIn] = useState(false);
   const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
   const [globalConfigFetchFailed, setGlobalConfigFetchFailed] = useState<boolean>(false);
+  const [checkoutFormConfig, setCheckoutFormConfig] = useState<CheckoutFormConfig>(
+    DEFAULT_CHECKOUT_FORM_CONFIG,
+  );
+  const [isCheckoutConfigModalOpen, setIsCheckoutConfigModalOpen] = useState(false);
+  const [checkoutDetailLog, setCheckoutDetailLog] = useState<AttendanceLog | null>(null);
+  const [dbCheckStateFilter, setDbCheckStateFilter] = useState<"All" | "CheckedInOnly" | "CheckedOut">("All");
+
+  useEffect(() => {
+    if (!authSession || authSession.role === "brand") return;
+    let active = true;
+    settingsApi
+      .get(CHECKOUT_CONFIG_SETTING_KEY)
+      .then((raw) => {
+        if (!active || !raw) return;
+        setCheckoutFormConfig(normalizeCheckoutConfig(raw));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [authSession]);
+
+  const handleSaveCheckoutConfig = async (nextConfig: CheckoutFormConfig) => {
+    await settingsApi.save(CHECKOUT_CONFIG_SETTING_KEY, nextConfig);
+    setCheckoutFormConfig(nextConfig);
+    customAlert("Pengaturan form absen checkout berhasil disimpan.");
+  };
+
+  const handleHostCheckout = async (
+    logId: string,
+    payload: {
+      checkOutTime: string;
+      checkoutData: Record<string, string | number>;
+      revenueGenerated?: number;
+      liveDuration?: number;
+      orders?: number;
+      checkoutProofImage?: string;
+    },
+  ) => {
+    const updated = await logsApi.checkout(logId, payload);
+    setLogs((prev) =>
+      prev.map((item) =>
+        item.id === logId
+          ? {
+              ...item,
+              ...updated,
+              checkOutTime: updated.checkOutTime || payload.checkOutTime,
+              checkoutData: updated.checkoutData || payload.checkoutData,
+            }
+          : item,
+      ),
+    );
+    if (activeHostObj?.id) {
+      activityLogsApi
+        .create({
+          hostId: activeHostObj.id,
+          action: "CLOCK_OUT",
+          details: {
+            logId,
+            checkOutTime: payload.checkOutTime,
+            gmv: payload.revenueGenerated,
+            liveDuration: payload.liveDuration,
+          },
+        })
+        .catch(() => {});
+    }
+    customAlert("Absen Checkout dan laporan live berhasil disimpan.");
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -4749,7 +4826,16 @@ export default function App() {
         } else {
           matchStatus = item.status === dbStatusFilter;
         }
-        return matchStatus;
+        if (!matchStatus) return false;
+
+        if (dbCheckStateFilter === "CheckedOut") {
+          return Boolean(item.checkOutTime);
+        }
+        if (dbCheckStateFilter === "CheckedInOnly") {
+          const st = getAttendanceCheckState(item);
+          return st.isCheckedIn && !st.isCheckedOut;
+        }
+        return true;
       })
       .sort((a, b) => {
         // Sort primarily by precise timestamp, fallback to constructed date + checkInTime, then just date
@@ -4768,6 +4854,7 @@ export default function App() {
   }, [
     dbActiveBaseLogs,
     dbStatusFilter,
+    dbCheckStateFilter,
     dbSortDir,
   ]);
 
@@ -6040,6 +6127,8 @@ export default function App() {
           lastSubmittedAttendanceLog={lastSubmittedAttendanceLog}
           setLastSubmittedAttendanceLog={setLastSubmittedAttendanceLog}
           allHosts={hosts}
+          checkoutConfig={checkoutFormConfig}
+          onHostCheckout={handleHostCheckout}
         />
       )}
 
@@ -11782,18 +11871,29 @@ export default function App() {
                             </div>
                           </div>
                           
-                          {/* Mobile Action Button (Top Right) */}
-                          <button
-                            id="manual_attendance_log_modal_trigger_mobile"
-                            onClick={() => setShowManualForm(!showManualForm)}
-                            className={`sm:hidden p-2.5 rounded-xl transition-all shadow-xs border ${
-                              showManualForm
-                                ? "bg-slate-800 text-white border-slate-800"
-                                : "bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600"
-                            }`}
-                          >
-                            {showManualForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-                          </button>
+                          {/* Mobile Action Buttons (Top Right) */}
+                          <div className="sm:hidden flex items-center gap-1.5">
+                            <button
+                              id="checkout_config_modal_trigger_mobile"
+                              type="button"
+                              onClick={() => setIsCheckoutConfigModalOpen(true)}
+                              title="Atur Field Checkout Host"
+                              className="p-2.5 rounded-xl transition-all shadow-xs border bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                            >
+                              <Sliders className="w-4 h-4" />
+                            </button>
+                            <button
+                              id="manual_attendance_log_modal_trigger_mobile"
+                              onClick={() => setShowManualForm(!showManualForm)}
+                              className={`p-2.5 rounded-xl transition-all shadow-xs border ${
+                                showManualForm
+                                  ? "bg-slate-800 text-white border-slate-800"
+                                  : "bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600"
+                              }`}
+                            >
+                              {showManualForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                            </button>
+                          </div>
                         </div>
                         
                         <div className="flex flex-col sm:flex-row items-center gap-3 w-full xl:w-auto">
@@ -11887,7 +11987,17 @@ export default function App() {
                             </div>
                           )}
 
-                          {/* Action Button */}
+                          {/* Action Buttons */}
+                          <button
+                            id="checkout_config_modal_trigger"
+                            type="button"
+                            onClick={() => setIsCheckoutConfigModalOpen(true)}
+                            className="hidden sm:flex w-full sm:w-auto font-semibold py-2 px-3.5 rounded-xl text-xs transition-all items-center justify-center gap-2 cursor-pointer shadow-xs border bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+                            title="Atur field inputan Host saat absen checkout"
+                          >
+                            <Sliders className="w-3.5 h-3.5 text-indigo-600" />
+                            Atur Checkout
+                          </button>
                           <button
                             id="manual_attendance_log_modal_trigger"
                             onClick={() => setShowManualForm(!showManualForm)}
@@ -12046,6 +12156,51 @@ export default function App() {
                                     {!isPillActive && <div className={`w-1.5 h-1.5 rounded-full ${pill.color}`} />}
                                     <span>{pill.label}</span>
                                     <span className={`px-1.5 py-0.2 rounded-md font-mono text-[10px] font-bold ${isPillActive ? pill.activeCount : "bg-white border border-slate-200 text-slate-500"}`}>
+                                      {count}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {/* Check-In / Check-Out Session Filter Pills */}
+                            <div className="flex items-center gap-1.5 ml-4 shrink-0" id="database_check_state_filters">
+                              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1">Sesi:</span>
+                              {[
+                                { id: "All" as const, label: "Semua" },
+                                { id: "CheckedInOnly" as const, label: "Check-In Saja" },
+                                { id: "CheckedOut" as const, label: "Sudah Checkout" },
+                              ].map((opt) => {
+                                const active = dbCheckStateFilter === opt.id;
+                                const count =
+                                  opt.id === "All"
+                                    ? dbActiveBaseLogs.length
+                                    : dbActiveBaseLogs.filter((l) => {
+                                        const st = getAttendanceCheckState(l);
+                                        return opt.id === "CheckedOut"
+                                          ? st.isCheckedOut
+                                          : st.isCheckedIn && !st.isCheckedOut;
+                                      }).length;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setDbCheckStateFilter(opt.id);
+                                      setSelectedLogIds([]);
+                                    }}
+                                    className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer select-none border ${
+                                      active
+                                        ? opt.id === "CheckedOut"
+                                          ? "bg-emerald-50 text-emerald-800 border-emerald-300 ring-1 ring-emerald-500/30"
+                                          : opt.id === "CheckedInOnly"
+                                            ? "bg-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/30"
+                                            : "bg-slate-900 text-white border-slate-900"
+                                        : "text-slate-600 bg-slate-50 hover:bg-slate-100/80 border-slate-200/70"
+                                    }`}
+                                  >
+                                    <span>{opt.label}</span>
+                                    <span className={`px-1.5 py-0.2 rounded-md font-mono text-[10px] font-bold ${active ? "bg-white/70 text-slate-900" : "bg-white border border-slate-200 text-slate-500"}`}>
                                       {count}
                                     </span>
                                   </button>
@@ -12674,6 +12829,7 @@ export default function App() {
                                   <th className="py-3.5 px-4">Brand Besutan</th>
                                   <th className="py-3.5 px-4">Platform</th>
                                   <th className="py-3.5 px-4">Shift & Jam</th>
+                                  <th className="py-3.5 px-4">Check-In / Out</th>
                                   <th className="py-3.5 px-4 text-center">Status</th>
                                   <th className="py-3.5 px-4 text-center">Aksi Cepat</th>
                                   <th className="py-3.5 px-4 text-right">Aksi</th>
@@ -12682,7 +12838,7 @@ export default function App() {
                               <tbody className="divide-y divide-slate-100">
                                 {filteredLogsList.length === 0 ? (
                                    <tr>
-                                     <td colSpan={9} className="py-16 text-center">
+                                     <td colSpan={10} className="py-16 text-center">
                                        <div className="flex flex-col items-center gap-3">
                                          <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center">
                                            <Search className="w-6 h-6 text-slate-400" />
@@ -12703,6 +12859,7 @@ export default function App() {
                                            <button
                                              onClick={() => {
                                                setDbStatusFilter("All");
+                                               setDbCheckStateFilter("All");
                                                setGlobalSearch("");
                                                setDbPlatformFilter("Semua Platform");
                                                setDbBrandFilter("Semua Brand");
@@ -12842,6 +12999,54 @@ export default function App() {
                                         <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/60 text-slate-700 font-semibold text-[11px]">
                                           {item.shiftHours || "-"}
                                         </span>
+                                      </td>
+
+                                      <td className="py-3 px-4">
+                                        {(() => {
+                                          const checkState = getAttendanceCheckState(item);
+                                          const hasCheckoutReport =
+                                            checkState.isCheckedOut ||
+                                            Boolean(item.checkoutData && Object.keys(item.checkoutData).length > 0);
+                                          return (
+                                            <div className="flex flex-col gap-1 min-w-[128px]">
+                                              <div className="flex flex-wrap items-center gap-1">
+                                                <span
+                                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                                    checkState.isCheckedIn
+                                                      ? "bg-blue-50 text-blue-700 border-blue-200"
+                                                      : "bg-slate-50 text-slate-400 border-slate-200"
+                                                  }`}
+                                                >
+                                                  IN {item.checkInTime ? item.checkInTime.substring(0, 5) : "-"}
+                                                </span>
+                                                {checkState.isCheckedOut ? (
+                                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                    OUT {item.checkOutTime?.substring(0, 5)}
+                                                  </span>
+                                                ) : checkState.isCheckedIn ? (
+                                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                                    Belum Out
+                                                  </span>
+                                                ) : null}
+                                              </div>
+                                              {hasCheckoutReport && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setCheckoutDetailLog(item)}
+                                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50/70 hover:bg-indigo-100 px-2 py-0.5 rounded-md w-fit transition-colors cursor-pointer border-0"
+                                                  title="Lihat detail laporan checkout host"
+                                                >
+                                                  <ClipboardList className="w-3 h-3 shrink-0" />
+                                                  <span>
+                                                    {item.revenueGenerated
+                                                      ? `GMV Rp ${Number(item.revenueGenerated).toLocaleString("id-ID")}`
+                                                      : "Detail Checkout"}
+                                                  </span>
+                                                </button>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
                                       </td>
 
                                       <td className="py-3 px-4 text-center">
@@ -13055,6 +13260,37 @@ export default function App() {
                                     <span className="text-xs font-semibold text-slate-700 truncate">{item.studio || "-"}</span>
                                   </div>
                                 </div>
+                                <div className="mt-2.5 pt-2 border-t border-dashed border-slate-200 flex items-center justify-between gap-2 flex-wrap">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                      IN {item.checkInTime ? item.checkInTime.substring(0, 5) : "-"}
+                                    </span>
+                                    {item.checkOutTime ? (
+                                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        OUT {item.checkOutTime.substring(0, 5)}
+                                      </span>
+                                    ) : getAttendanceCheckState(item).isCheckedIn ? (
+                                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                        Belum Checkout
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  {(item.checkOutTime || (item.checkoutData && Object.keys(item.checkoutData).length > 0)) && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setCheckoutDetailLog(item);
+                                      }}
+                                      className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[11px] rounded-lg flex items-center gap-1 border-0 transition-colors cursor-pointer"
+                                    >
+                                      <ClipboardList className="w-3 h-3" />
+                                      {item.revenueGenerated
+                                        ? `GMV Rp ${Number(item.revenueGenerated).toLocaleString("id-ID")}`
+                                        : "Detail Checkout"}
+                                    </button>
+                                  )}
+                                </div>
                                 {(item.proofImage || item.proof_image || item.proofUrl || item.proof_url) && (
                                   <div className="mt-2.5 pt-2 border-t border-dashed border-slate-200 flex items-center justify-between">
                                     <span className="text-[10px] text-slate-500 font-semibold flex items-center gap-1">
@@ -13150,6 +13386,18 @@ export default function App() {
                     )}
                   </>
                 )}
+
+                <CheckoutConfigModal
+                  isOpen={isCheckoutConfigModalOpen}
+                  onClose={() => setIsCheckoutConfigModalOpen(false)}
+                  config={checkoutFormConfig}
+                  onSaveConfig={handleSaveCheckoutConfig}
+                />
+                <CheckoutDetailModal
+                  log={checkoutDetailLog}
+                  config={checkoutFormConfig}
+                  onClose={() => setCheckoutDetailLog(null)}
+                />
               </div>
             )}
 

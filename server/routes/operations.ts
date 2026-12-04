@@ -67,6 +67,10 @@ interface AttendanceLogRow {
   session_count?: number | string | null;
   status?: string | null;
   check_in_time?: string | null;
+  check_out_time?: string | null;
+  checkout_data?: string | Record<string, any> | null;
+  checkout_proof_url?: string | null;
+  checkout_proof_image?: string | null;
   revenue_generated?: string | number | null;
   conversion_rate?: string | number | null;
   engagement_rate?: string | number | null;
@@ -119,6 +123,24 @@ function mapAttendanceLog(l: AttendanceLogRow) {
     if (d instanceof Date) return d.toISOString().split('T')[0];
     return String(d);
   };
+  const parseCheckoutData = (raw: unknown): Record<string, string | number> | undefined => {
+    if (!raw) return undefined;
+    if (typeof raw === "object" && !Array.isArray(raw)) {
+      return raw as Record<string, string | number>;
+    }
+    if (typeof raw === "string") {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return parsed;
+        }
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  };
+  const hasCheckoutPhoto = Boolean((l as any).has_checkout_photo || l.checkout_proof_url || l.checkout_proof_image);
   return {
     id: l.id,
     hostId: l.host_id,
@@ -132,6 +154,11 @@ function mapAttendanceLog(l: AttendanceLogRow) {
     sessionCount: l.session_count,
     status: l.status,
     checkInTime: l.check_in_time,
+    checkOutTime: l.check_out_time || undefined,
+    checkoutData: parseCheckoutData(l.checkout_data),
+    checkoutProofUrl: l.checkout_proof_url || (hasCheckoutPhoto ? `/api/logs/${l.id}/checkout-proof` : undefined),
+    checkoutProofImage: l.checkout_proof_image || l.checkout_proof_url || (hasCheckoutPhoto ? `/api/logs/${l.id}/checkout-proof` : undefined),
+    hasCheckoutPhoto,
     revenueGenerated: Math.trunc(toNumber(l.revenue_generated)),
     conversionRate: toNumber(l.conversion_rate),
     engagementRate: toNumber(l.engagement_rate),
@@ -254,11 +281,13 @@ export function registerOperationsRoutes(app: Express) {
       SELECT 
         id, host_id, host_name, employee_id, date, shift_hours,
         platform, brand_handled, live_duration, session_count, status,
-        check_in_time, revenue_generated, conversion_rate, engagement_rate,
+        check_in_time, check_out_time, checkout_data, checkout_proof_url,
+        revenue_generated, conversion_rate, engagement_rate,
         orders, avg_view_duration, studio, flagged_as_anomaly, anomaly_reason,
         is_duplicate, flagged_as_fraud, fraud_reason, overtime_hours, is_backup_shift,
         proof_url,
-        (CASE WHEN (proof_url IS NOT NULL AND proof_url != '') OR (proof_image IS NOT NULL AND proof_image != '') THEN 1 ELSE 0 END) AS has_photo
+        (CASE WHEN (proof_url IS NOT NULL AND proof_url != '') OR (proof_image IS NOT NULL AND proof_image != '') THEN 1 ELSE 0 END) AS has_photo,
+        (CASE WHEN (checkout_proof_url IS NOT NULL AND checkout_proof_url != '') OR (checkout_proof_image IS NOT NULL AND checkout_proof_image != '') THEN 1 ELSE 0 END) AS has_checkout_photo
       FROM attendance_logs WHERE 1=1
     `;
     const params: Array<string | number | null | undefined> = [];
@@ -370,6 +399,132 @@ export function registerOperationsRoutes(app: Express) {
     }
 
     return res.status(404).send("File foto bukti absensi tidak ditemukan di server.");
+  }));
+
+  // Stream or serve checkout proof image for an attendance log
+  app.get("/api/logs/:id/checkout-proof", asyncHandler(async (req: Request, res: Response) => {
+    const row = await queryOne<AttendanceLogRow>(
+      "SELECT id, checkout_proof_url, checkout_proof_image FROM attendance_logs WHERE id = ?",
+      [req.params.id],
+    );
+    if (!row) {
+      return res.status(404).send("Data absensi tidak ditemukan.");
+    }
+    if (row.checkout_proof_image && row.checkout_proof_image.startsWith("data:")) {
+      const matches = row.checkout_proof_image.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+      if (matches && matches.length === 3) {
+        res.setHeader("Content-Type", matches[1]);
+        res.setHeader("Cache-Control", "public, max-age=86400");
+        return res.send(Buffer.from(matches[2], "base64"));
+      }
+    }
+    if (row.checkout_proof_url) {
+      const clean = row.checkout_proof_url.replace(/^\//, "");
+      const basename = path.basename(clean);
+      const searchDirs = [
+        path.join(process.cwd(), clean),
+        path.join(process.cwd(), "uploads", "attendance", basename),
+        path.join(process.cwd(), "public_html", clean),
+        path.join(process.cwd(), "public_html", "uploads", "attendance", basename),
+      ];
+      for (const p of searchDirs) {
+        if (fs.existsSync(p)) {
+          return res.sendFile(p);
+        }
+      }
+    }
+    return res.status(404).send("File foto bukti checkout tidak ditemukan di server.");
+  }));
+
+  // Host or Admin submits Checkout for an existing attendance log
+  app.post("/api/logs/:id/checkout", asyncHandler(async (req: Request, res: Response) => {
+    const existing = await queryOne<AttendanceLogRow>("SELECT * FROM attendance_logs WHERE id = ?", [req.params.id]);
+    if (!existing) {
+      return res.status(404).json({ error: "Data absensi masuk tidak ditemukan." });
+    }
+    if (req.auth?.role === "host" && existing.host_id !== req.auth.subjectId) {
+      return res.status(403).json({ error: "Host hanya dapat melakukan checkout pada absensinya sendiri." });
+    }
+
+    const body = req.body || {};
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const checkOutTime =
+      typeof body.checkOutTime === "string" && body.checkOutTime.trim()
+        ? body.checkOutTime.trim().slice(0, 50)
+        : `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+    const checkoutData: Record<string, string | number> =
+      body.checkoutData && typeof body.checkoutData === "object" && !Array.isArray(body.checkoutData)
+        ? body.checkoutData
+        : {};
+
+    const parseNumeric = (val: unknown): number | null => {
+      if (val === undefined || val === null || String(val).trim() === "") return null;
+      const num = Number(String(val).replace(/[^\d.,-]/g, "").replace(",", "."));
+      return Number.isNaN(num) ? null : num;
+    };
+
+    const gmvNum = parseNumeric(body.revenueGenerated ?? checkoutData.gmv);
+    const durNum = parseNumeric(body.liveDuration ?? checkoutData.liveDuration);
+    const ordersNum = parseNumeric(body.orders ?? checkoutData.orders);
+
+    let checkoutProofUrl: string | null = body.checkoutProofUrl || null;
+    const checkoutProofImage: string | null =
+      typeof body.checkoutProofImage === "string" && body.checkoutProofImage.startsWith("data:image/")
+        ? body.checkoutProofImage
+        : null;
+
+    if (checkoutProofImage) {
+      try {
+        const base64Data = checkoutProofImage.replace(/^data:image\/\w+;base64,/, "");
+        const dir = path.join(process.cwd(), "uploads", "attendance");
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        const fname = `checkout-${Date.now()}-${Math.round(Math.random() * 1e9)}.jpg`;
+        fs.writeFileSync(path.join(dir, fname), Buffer.from(base64Data, "base64"));
+        checkoutProofUrl = `/uploads/attendance/${fname}`;
+      } catch (e) {
+        console.warn("Gagal menyimpan foto checkout ke disk:", e);
+      }
+    }
+
+    await execute(
+      `UPDATE attendance_logs
+       SET check_out_time = ?,
+           checkout_data = ?,
+           revenue_generated = COALESCE(?, revenue_generated),
+           live_duration = COALESCE(?, live_duration),
+           orders = COALESCE(?, orders),
+           checkout_proof_url = COALESCE(?, checkout_proof_url),
+           checkout_proof_image = COALESCE(?, checkout_proof_image)
+       WHERE id = ?`,
+      [
+        checkOutTime,
+        JSON.stringify(checkoutData),
+        gmvNum !== null ? Math.round(gmvNum) : null,
+        durNum !== null ? durNum : null,
+        ordersNum !== null ? Math.round(ordersNum) : null,
+        checkoutProofUrl,
+        checkoutProofImage,
+        req.params.id,
+      ],
+    );
+
+    const updated = await queryOne<AttendanceLogRow>(
+      `SELECT id, host_id, host_name, employee_id, date, shift_hours,
+              platform, brand_handled, live_duration, session_count, status,
+              check_in_time, check_out_time, checkout_data, checkout_proof_url,
+              revenue_generated, conversion_rate, engagement_rate,
+              orders, avg_view_duration, studio, flagged_as_anomaly, anomaly_reason,
+              is_duplicate, flagged_as_fraud, fraud_reason, overtime_hours, is_backup_shift,
+              proof_url,
+              (CASE WHEN (proof_url IS NOT NULL AND proof_url != '') OR (proof_image IS NOT NULL AND proof_image != '') THEN 1 ELSE 0 END) AS has_photo,
+              (CASE WHEN (checkout_proof_url IS NOT NULL AND checkout_proof_url != '') OR (checkout_proof_image IS NOT NULL AND checkout_proof_image != '') THEN 1 ELSE 0 END) AS has_checkout_photo
+       FROM attendance_logs WHERE id = ?`,
+      [req.params.id],
+    );
+
+    return res.json(updated ? mapAttendanceLog(updated) : { success: true, id: req.params.id, checkOutTime });
   }));
 
   // Helper to serve brief image file from various disk locations safely

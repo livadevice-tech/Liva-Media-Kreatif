@@ -181,6 +181,19 @@ export const logsApi = {
   /** Update log */
   update: (id: string, log: AttendanceLog) => request<void>('PUT', `/logs/${id}`, log),
 
+  /** Submit absen checkout host/admin untuk log yang sudah check-in */
+  checkout: (
+    id: string,
+    payload: {
+      checkOutTime?: string;
+      checkoutData: Record<string, string | number>;
+      revenueGenerated?: number;
+      liveDuration?: number;
+      orders?: number;
+      checkoutProofImage?: string;
+    },
+  ) => request<AttendanceLog>('POST', `/logs/${id}/checkout`, payload),
+
   /** Hapus log */
   delete: (id: string) => request<void>('DELETE', `/logs/${id}`),
 

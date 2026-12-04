@@ -53,6 +53,11 @@ export interface AttendanceLog {
   sessionCount: number; // typically 1 or 2
   status: "Present" | "Late" | "Absent" | "Excused";
   checkInTime?: string; // exact login time format e.g. "05:08:12"
+  checkOutTime?: string; // exact checkout time format e.g. "13:05:22"
+  checkoutData?: Record<string, string | number>; // dynamic host checkout report values
+  checkoutProofUrl?: string;
+  checkoutProofImage?: string;
+  hasCheckoutPhoto?: boolean;
   revenueGenerated: number; // IDR
   conversionRate: number; // percentage (e.g. 4.2)
   engagementRate: number; // percentage (e.g. 8.5)

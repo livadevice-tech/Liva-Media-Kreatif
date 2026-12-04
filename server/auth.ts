@@ -132,6 +132,9 @@ function getAdminRequiredTabs(path: string): readonly string[] | null {
   ) {
     return MODULE_TAB_REQUIREMENTS.tasks;
   }
+  if (isPathUnder(path, "/settings/liva_checkout_config")) {
+    return ["database", "absensi", "settings", "shift_config", "dashboard_utama"];
+  }
   if (isPathUnder(path, "/settings")) return MODULE_TAB_REQUIREMENTS.settings;
   if (isPathUnder(path, "/signatures")) return MODULE_TAB_REQUIREMENTS.signatures;
   if (isPathUnder(path, "/chat")) return MODULE_TAB_REQUIREMENTS.chat;
@@ -166,13 +169,15 @@ export function isRequestAllowed(
       (method === "GET" && path === "/violations") ||
       (method === "GET" && path === "/logs") ||
       (method === "POST" && path === "/logs") ||
+      (method === "POST" && /^\/logs\/[^/]+\/checkout$/.test(path)) ||
       (method === "POST" && path === "/logs/upload-proof") ||
       (method === "POST" && path === "/host-activity-logs") ||
       (method === "GET" && path === "/schedules") ||
       ((method === "GET" || method === "PUT") && isPathUnder(path, "/host-notifications")) ||
       ((method === "GET" || method === "POST") && path === "/host-requests") ||
       ((method === "PUT" || method === "DELETE") && isPathUnder(path, "/host-requests")) ||
-      (method === "GET" && path === "/settings/liva_global_configs")
+      (method === "GET" && path === "/settings/liva_global_configs") ||
+      (method === "GET" && path === "/settings/liva_checkout_config")
     );
   }
 

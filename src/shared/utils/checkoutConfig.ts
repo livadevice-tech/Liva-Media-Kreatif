@@ -1,0 +1,191 @@
+export type CheckoutFieldType = "currency" | "number" | "text" | "textarea" | "photo";
+
+export interface CheckoutFieldConfig {
+  id: string;
+  key: string;
+  label: string;
+  type: CheckoutFieldType;
+  placeholder?: string;
+  unit?: string;
+  enabled: boolean;
+  required: boolean;
+  builtin?: boolean;
+}
+
+export interface CheckoutFormConfig {
+  fields: CheckoutFieldConfig[];
+  updatedAt?: string;
+}
+
+export const CHECKOUT_CONFIG_SETTING_KEY = "liva_checkout_config";
+
+export const DEFAULT_CHECKOUT_FIELDS: CheckoutFieldConfig[] = [
+  {
+    id: "field_gmv",
+    key: "gmv",
+    label: "GMV / Omset Live",
+    type: "currency",
+    placeholder: "Contoh: 5000000",
+    unit: "Rp",
+    enabled: true,
+    required: true,
+    builtin: true,
+  },
+  {
+    id: "field_live_duration",
+    key: "liveDuration",
+    label: "Durasi Live Aktual",
+    type: "number",
+    placeholder: "Contoh: 4",
+    unit: "Jam",
+    enabled: true,
+    required: true,
+    builtin: true,
+  },
+  {
+    id: "field_orders",
+    key: "orders",
+    label: "Total Pesanan / Order",
+    type: "number",
+    placeholder: "Contoh: 45",
+    unit: "Order",
+    enabled: true,
+    required: false,
+    builtin: true,
+  },
+  {
+    id: "field_viewers",
+    key: "viewers",
+    label: "Total Penonton / Views",
+    type: "number",
+    placeholder: "Contoh: 1200",
+    unit: "Views",
+    enabled: true,
+    required: false,
+    builtin: true,
+  },
+  {
+    id: "field_notes",
+    key: "notes",
+    label: "Catatan / Kendala Live",
+    type: "textarea",
+    placeholder: "Tulis catatan hasil live, produk terlaris, atau kendala teknis jika ada...",
+    enabled: true,
+    required: false,
+    builtin: true,
+  },
+  {
+    id: "field_checkout_photo",
+    key: "checkoutPhoto",
+    label: "Screenshot / Foto Akhir Live",
+    type: "photo",
+    placeholder: "Unggah bukti ringkasan dashboard live",
+    enabled: false,
+    required: false,
+    builtin: true,
+  },
+];
+
+export const DEFAULT_CHECKOUT_FORM_CONFIG: CheckoutFormConfig = {
+  fields: DEFAULT_CHECKOUT_FIELDS,
+};
+
+export function normalizeCheckoutConfig(raw: unknown): CheckoutFormConfig {
+  if (!raw || typeof raw !== "object") {
+    return { fields: DEFAULT_CHECKOUT_FIELDS.map((f) => ({ ...f })) };
+  }
+  const obj = raw as Partial<CheckoutFormConfig>;
+  if (!Array.isArray(obj.fields) || obj.fields.length === 0) {
+    return { fields: DEFAULT_CHECKOUT_FIELDS.map((f) => ({ ...f })) };
+  }
+
+  const sanitized: CheckoutFieldConfig[] = obj.fields
+    .filter((f): f is CheckoutFieldConfig => Boolean(f && typeof f === "object" && f.key && f.label))
+    .map((f, idx) => ({
+      id: String(f.id || `field_${f.key}_${idx}`),
+      key: String(f.key).trim(),
+      label: String(f.label).trim(),
+      type: (["currency", "number", "text", "textarea", "photo"].includes(f.type)
+        ? f.type
+        : "text") as CheckoutFieldType,
+      placeholder: f.placeholder ? String(f.placeholder) : undefined,
+      unit: f.unit ? String(f.unit) : undefined,
+      enabled: Boolean(f.enabled),
+      required: Boolean(f.required),
+      builtin: Boolean(f.builtin),
+    }));
+
+  if (sanitized.length === 0) {
+    return { fields: DEFAULT_CHECKOUT_FIELDS.map((f) => ({ ...f })) };
+  }
+
+  return {
+    fields: sanitized,
+    updatedAt: obj.updatedAt,
+  };
+}
+
+export function validateCheckoutSubmission(
+  config: CheckoutFormConfig,
+  values: Record<string, string | number | undefined | null>,
+  checkoutPhoto?: string | null,
+): string | null {
+  const activeFields = config.fields.filter((f) => f.enabled);
+  for (const field of activeFields) {
+    if (!field.required) continue;
+    if (field.type === "photo") {
+      if (!checkoutPhoto || !checkoutPhoto.trim()) {
+        return `${field.label} wajib diunggah sebelum checkout.`;
+      }
+      continue;
+    }
+    const val = values[field.key];
+    if (val === undefined || val === null || String(val).trim() === "") {
+      return `${field.label} wajib diisi.`;
+    }
+    if (field.type === "currency" || field.type === "number") {
+      const numeric = Number(String(val).replace(/[^\d.,-]/g, "").replace(",", "."));
+      if (Number.isNaN(numeric) || numeric < 0) {
+        return `${field.label} harus berupa angka yang valid.`;
+      }
+    }
+  }
+  return null;
+}
+
+export function estimateElapsedHours(checkInTime?: string | null, nowDate: Date = new Date()): number {
+  if (!checkInTime) return 4;
+  const match = String(checkInTime).match(/(\d{1,2}):(\d{2})/);
+  if (!match) return 4;
+  const inH = parseInt(match[1], 10);
+  const inM = parseInt(match[2], 10);
+  const inMinutes = inH * 60 + inM;
+  const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+  let diff = nowMinutes - inMinutes;
+  if (diff < 0) diff += 24 * 60;
+  if (diff <= 0 || diff > 16 * 60) return 4;
+  return Math.round((diff / 60) * 10) / 10;
+}
+
+export function getAttendanceCheckState(log: {
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  status?: string | null;
+}): {
+  isCheckedIn: boolean;
+  isCheckedOut: boolean;
+  label: string;
+} {
+  const isCheckedIn = Boolean(
+    log.checkInTime || log.status === "Present" || log.status === "Late",
+  );
+  const isCheckedOut = Boolean(log.checkOutTime);
+
+  if (isCheckedIn && isCheckedOut) {
+    return { isCheckedIn: true, isCheckedOut: true, label: "Check-In & Out" };
+  }
+  if (isCheckedIn && !isCheckedOut) {
+    return { isCheckedIn: true, isCheckedOut: false, label: "Check-In (Belum Out)" };
+  }
+  return { isCheckedIn: false, isCheckedOut: false, label: "Belum Check-In" };
+}

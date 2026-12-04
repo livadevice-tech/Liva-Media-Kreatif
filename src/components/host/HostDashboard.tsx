@@ -28,6 +28,11 @@ import type { OvertimeRecord } from '../../types';
 import { formatIDR } from '../../shared/utils/currency';
 import HostSlipGajiModal from './HostSlipGajiModal';
 import HostRequestModal from './HostRequestModal';
+import { HostCheckoutModal } from './HostCheckoutModal';
+import {
+  DEFAULT_CHECKOUT_FORM_CONFIG,
+  type CheckoutFormConfig,
+} from '../../shared/utils/checkoutConfig';
 
 const formatShortCutoff = (period: string) => {
   if (period === 'Semua') return 'Semua Waktu';
@@ -350,6 +355,18 @@ interface HostDashboardProps {
   lastSubmittedAttendanceLog?: any;
   setLastSubmittedAttendanceLog?: (log: any) => void;
   allHosts?: any[];
+  checkoutConfig?: CheckoutFormConfig;
+  onHostCheckout?: (
+    logId: string,
+    payload: {
+      checkOutTime: string;
+      checkoutData: Record<string, string | number>;
+      revenueGenerated?: number;
+      liveDuration?: number;
+      orders?: number;
+      checkoutProofImage?: string;
+    },
+  ) => Promise<void>;
   key?: any;
 };
 
@@ -397,6 +414,8 @@ export default function HostDashboard({
   lastSubmittedAttendanceLog,
   setLastSubmittedAttendanceLog,
   allHosts = [],
+  checkoutConfig = DEFAULT_CHECKOUT_FORM_CONFIG,
+  onHostCheckout,
 }: HostDashboardProps) {
   const [activeTab, setActiveTab] = useState<'beranda' | 'absen' | 'rekap' | 'kalender' | 'performance' | 'account'>('beranda');
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -404,6 +423,7 @@ export default function HostDashboard({
   const [isSlipGajiOpen, setIsSlipGajiOpen] = useState(false);
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isViolationsModalOpen, setIsViolationsModalOpen] = useState(false);
+  const [checkoutTargetLog, setCheckoutTargetLog] = useState<any | null>(null);
   const [hostPhotoModal, setHostPhotoModal] = useState<{ url: string; brand: string; date: string; shift: string } | null>(null);
   const [hostPhotoImgError, setHostPhotoImgError] = useState(false);
   const [serverNotifications, setServerNotifications] = useState<any[]>([]);
@@ -1929,6 +1949,97 @@ export default function HostDashboard({
             )}
           </div>
         )}
+
+        {/* Active Sessions: Absen Checkout & Completed Checkout Status */}
+        {(() => {
+          const todayYMD = getLocalTodayYMD();
+          const yesterdayDate = new Date();
+          yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+          const yesterdayYMD = `${yesterdayDate.getFullYear()}-${String(yesterdayDate.getMonth() + 1).padStart(2, '0')}-${String(yesterdayDate.getDate()).padStart(2, '0')}`;
+
+          const pendingCheckouts = (hostLogs || []).filter((l: any) => {
+            const logDate = String(l.date || '').split('T')[0].split(' ')[0];
+            const isRecent = logDate === todayYMD || logDate === yesterdayYMD;
+            const isCheckedIn = Boolean(l.checkInTime || l.status === 'Present' || l.status === 'Late');
+            return isRecent && isCheckedIn && !l.checkOutTime;
+          });
+
+          const completedToday = (hostLogs || []).filter((l: any) => {
+            const logDate = String(l.date || '').split('T')[0].split(' ')[0];
+            return logDate === todayYMD && Boolean(l.checkOutTime);
+          });
+
+          if (pendingCheckouts.length === 0 && completedToday.length === 0) return null;
+
+          return (
+            <div className="mb-6 space-y-3">
+              {pendingCheckouts.map((log: any) => (
+                <div
+                  key={log.id}
+                  className="bg-white rounded-2xl p-4 border-2 border-indigo-200/90 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+                      <LogOut className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                          Menunggu Checkout
+                        </span>
+                        <span className="text-[11px] font-mono font-bold text-slate-400">
+                          Check-In: {log.checkInTime || '-'}
+                        </span>
+                      </div>
+                      <h4 className="text-xs sm:text-sm font-black text-slate-900 mt-1">
+                        {log.brandHandled} • {log.platform}
+                      </h4>
+                      <p className="text-[11px] font-semibold text-slate-500">
+                        {log.shiftHours} {log.studio ? `• ${log.studio}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutTargetLog(log)}
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs font-black shadow-md shadow-indigo-500/20 flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Absen Checkout</span>
+                  </button>
+                </div>
+              ))}
+
+              {completedToday.map((log: any) => (
+                <div
+                  key={`done-${log.id}`}
+                  className="bg-emerald-50/70 rounded-2xl px-4 py-3 border border-emerald-200/80 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-emerald-900 truncate">
+                        Selesai Live: {log.brandHandled} ({log.shiftHours})
+                      </p>
+                      <p className="text-[11px] font-semibold text-emerald-700">
+                        IN {String(log.checkInTime || '-').slice(0, 5)} • OUT {String(log.checkOutTime || '-').slice(0, 5)}
+                        {log.liveDuration ? ` • ${log.liveDuration} jam` : ''}
+                        {log.checkoutData?.gmv ? ` • GMV ${formatIDR(Number(log.checkoutData.gmv))}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutTargetLog(log)}
+                    className="text-[11px] font-bold text-emerald-700 hover:underline shrink-0 cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
 
         {/* Quick action: Ajukan Izin / Tukar Jadwal */}
         <div className="mb-6">
@@ -4028,6 +4139,19 @@ export default function HostDashboard({
           </div>
         </div>
       )}
+
+      {/* Modal Absen Checkout Host */}
+      <HostCheckoutModal
+        isOpen={Boolean(checkoutTargetLog)}
+        onClose={() => setCheckoutTargetLog(null)}
+        log={checkoutTargetLog}
+        config={checkoutConfig}
+        onSubmitCheckout={async (logId, payload) => {
+          if (onHostCheckout) {
+            await onHostCheckout(logId, payload);
+          }
+        }}
+      />
 
       {/* Modal Ajukan Izin & Tukar Jadwal */}
       {activeHostObj && (

@@ -183,6 +183,7 @@ app.use("/api", (req, res, next) => {
   if (req.method === "GET" && req.path === "/settings/brandResources") return next();
   if (req.method === "GET" && req.path === "/client-brands/public-list") return next();
   if (req.method === "GET" && req.path.match(/^\/logs\/[^/]+\/proof$/)) return next();
+  if (req.method === "GET" && req.path.match(/^\/logs\/[^/]+\/checkout-proof$/)) return next();
   if (req.method === "GET" && req.path.match(/^\/tasks\/brief-image/)) return next();
   if (req.method === "GET" && req.path.match(/^\/uploads\//)) return next();
   if (req.method === "GET" && req.path.match(/^\/signatures\/public\/[^/]+$/)) return next();
@@ -1466,6 +1467,26 @@ async function runMigrations() {
     console.log('✅ Migration: Tabel digital_signatures dipastikan ada.');
   } catch (e: any) {
     console.warn('Migration digital_signatures warning:', e?.message);
+  }
+
+  // Checkout columns on attendance_logs
+  const checkoutCols: Array<{ col: string; def: string }> = [
+    { col: "check_out_time", def: "VARCHAR(50) NULL" },
+    { col: "checkout_data", def: "LONGTEXT NULL" },
+    { col: "checkout_proof_url", def: "TEXT NULL" },
+    { col: "checkout_proof_image", def: "LONGTEXT NULL" },
+  ];
+  for (const { col, def } of checkoutCols) {
+    try {
+      await execute(`ALTER TABLE attendance_logs ADD COLUMN ${col} ${def}`, []);
+      console.log(`✅ Migration: kolom ${col} ditambahkan ke attendance_logs.`);
+    } catch (e: any) {
+      if (e?.code === "ER_DUP_FIELDNAME") {
+        console.log(`✅ Migration: kolom ${col} sudah ada di attendance_logs.`);
+      } else {
+        console.warn(`Migration ${col} warning:`, e?.message);
+      }
+    }
   }
 }
 
