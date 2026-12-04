@@ -15,7 +15,7 @@ import {
 import { PLACEHOLDER_EMPTY_STATE_MESSAGE } from "../src/components/admin/ModulePlaceholderPage";
 import { canAccessAnyTab, MODULE_TAB_REQUIREMENTS } from "../src/shared/auth/access";
 
-test("sidebar structure matches the 8 required categories and 21 ordered items", () => {
+test("sidebar structure matches the 7 required categories and 21 ordered items", () => {
   const expectedStructure = [
     {
       label: "OVERVIEW",
@@ -36,11 +36,13 @@ test("sidebar structure matches the 8 required categories and 21 ordered items",
     },
     {
       label: "CLIENT & BRAND",
-      items: ["Data Brand", "Product Management", "Panduan & Script"],
-    },
-    {
-      label: "ANALYTICS & REPORTING",
-      items: ["Performance Analytics", "Reporting Brand"],
+      items: [
+        "Data Brand",
+        "Product Management",
+        "Panduan & Script",
+        "Performance Analytics",
+        "Reporting Brand",
+      ],
     },
     {
       label: "FINANCE",
@@ -107,7 +109,7 @@ test("no duplicate tab IDs or duplicate routes exist, and URL routing round-trip
   }
 });
 
-test("all 8 categories support expand/collapse state keys", () => {
+test("all 7 categories support expand/collapse state keys", () => {
   for (const group of SIDEBAR_NAVIGATION_GROUPS) {
     assert.equal(DEFAULT_EXPANDED_SIDEBAR_CATEGORIES[group.key], true);
   }

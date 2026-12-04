@@ -29,7 +29,6 @@ export type SidebarCategoryKey =
   | "cat-operasional"
   | "cat-hr"
   | "cat-client"
-  | "cat-analytics"
   | "cat-finance"
   | "cat-tools"
   | "cat-system";
@@ -203,19 +202,13 @@ export const SIDEBAR_NAVIGATION_GROUPS: SidebarCategoryGroup[] = [
         categoryLabel: "Client & Brand",
         icon: BookOpen,
       },
-    ],
-  },
-  {
-    key: "cat-analytics",
-    label: "ANALYTICS & REPORTING",
-    items: [
       {
         tabId: "performance_analytics",
         label: "Performance Analytics",
         pageTitle: "Performance Analytics",
         path: "/admin/performance-analytics",
-        categoryKey: "cat-analytics",
-        categoryLabel: "Analytics & Reporting",
+        categoryKey: "cat-client",
+        categoryLabel: "Client & Brand",
         icon: TrendingUp,
         isPlaceholder: true,
       },
@@ -224,8 +217,8 @@ export const SIDEBAR_NAVIGATION_GROUPS: SidebarCategoryGroup[] = [
         label: "Reporting Brand",
         pageTitle: "Reporting Brand",
         path: "/admin/reporting-brand",
-        categoryKey: "cat-analytics",
-        categoryLabel: "Analytics & Reporting",
+        categoryKey: "cat-client",
+        categoryLabel: "Client & Brand",
         icon: LineChart,
       },
     ],
@@ -337,7 +330,6 @@ export const DEFAULT_EXPANDED_SIDEBAR_CATEGORIES: Record<SidebarCategoryKey, boo
   "cat-operasional": true,
   "cat-hr": true,
   "cat-client": true,
-  "cat-analytics": true,
   "cat-finance": true,
   "cat-tools": true,
   "cat-system": true,
