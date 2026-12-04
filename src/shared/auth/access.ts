@@ -10,9 +10,7 @@ export type AdminTab =
   | "evaluasi_sp"
   | "credentials"
   | "data_brand"
-  | "product_management"
   | "brand_resources"
-  | "performance_analytics"
   | "reporting_brand"
   | "finance_dashboard"
   | "invoice"
@@ -47,15 +45,13 @@ export const MODULE_TAB_REQUIREMENTS = {
     "dashboard_utama",
     "finance_dashboard",
     "data_brand",
-    "product_management",
     "brand_resources",
-    "performance_analytics",
     "reporting_brand",
     "invoice",
   ],
   clientLeads: ["leads"],
-  clientReporting: ["reporting_brand", "performance_analytics"],
-  reportingBrand: ["reporting_brand", "performance_analytics"],
+  clientReporting: ["reporting_brand"],
+  reportingBrand: ["reporting_brand"],
   invoice: ["invoice", "finance_dashboard"],
   tasks: ["task_management", "dashboard_utama"],
   signatures: ["tools", "dashboard_utama"],
