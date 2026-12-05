@@ -724,28 +724,52 @@ export function registerOperationsRoutes(app: Express) {
   app.put("/api/logs/:id", asyncHandler(async (req: Request, res: Response) => {
     const l = req.body;
 
-    let proofUrl = l.proofUrl || l.proof_url || null;
-    let proofImage = l.proofImage || l.proof_image || null;
+    const rawProofUrl = l.proofUrl || l.proof_url || null;
+    let proofUrl =
+      typeof rawProofUrl === "string" && !rawProofUrl.startsWith("/api/logs/")
+        ? rawProofUrl
+        : null;
+    const rawProofImage = l.proofImage || l.proof_image || null;
+    let proofImage =
+      typeof rawProofImage === "string" && rawProofImage.startsWith("data:image/")
+        ? rawProofImage
+        : null;
 
-    if (proofImage && typeof proofImage === 'string' && proofImage.startsWith('data:image/')) {
+    if (proofImage) {
       try {
-        const base64Data = proofImage.replace(/^data:image\/\w+;base64,/, '');
-        const dir = path.join(process.cwd(), 'uploads', 'attendance');
+        const base64Data = proofImage.replace(/^data:image\/\w+;base64,/, "");
+        const dir = path.join(process.cwd(), "uploads", "attendance");
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
         const fname = `att-${Date.now()}-${Math.round(Math.random() * 1e9)}.jpg`;
-        fs.writeFileSync(path.join(dir, fname), Buffer.from(base64Data, 'base64'));
+        fs.writeFileSync(path.join(dir, fname), Buffer.from(base64Data, "base64"));
         proofUrl = `/uploads/attendance/${fname}`;
       } catch (e) {
-        console.warn('Gagal menyimpan base64 foto ke disk:', e);
+        console.warn("Gagal menyimpan base64 foto ke disk:", e);
       }
     }
+
+    const hasCheckoutDataField = Object.prototype.hasOwnProperty.call(l, "checkoutData");
+    const serializedCheckoutData =
+      hasCheckoutDataField && l.checkoutData && typeof l.checkoutData === "object"
+        ? JSON.stringify(l.checkoutData)
+        : hasCheckoutDataField
+          ? null
+          : undefined;
+
+    const hasCheckOutTimeField = Object.prototype.hasOwnProperty.call(l, "checkOutTime");
+    const checkOutTimeVal = hasCheckOutTimeField
+      ? (typeof l.checkOutTime === "string" && l.checkOutTime.trim() ? l.checkOutTime.trim().slice(0, 50) : null)
+      : undefined;
 
     await execute(`
       UPDATE attendance_logs SET
         host_id = ?, host_name = ?, employee_id = ?, date = ?,
         shift_hours = ?, platform = ?, brand_handled = ?,
         live_duration = ?, session_count = ?, status = ?,
-        check_in_time = ?, revenue_generated = ?, conversion_rate = ?,
+        check_in_time = ?,
+        check_out_time = ${hasCheckOutTimeField ? "?" : "check_out_time"},
+        checkout_data = ${hasCheckoutDataField ? "?" : "checkout_data"},
+        revenue_generated = ?, conversion_rate = ?,
         engagement_rate = ?, orders = ?, avg_view_duration = ?,
         studio = ?, flagged_as_anomaly = ?, anomaly_reason = ?,
         is_duplicate = ?, flagged_as_fraud = ?, fraud_reason = ?,
@@ -756,14 +780,17 @@ export function registerOperationsRoutes(app: Express) {
       l.hostId, l.hostName || null, l.employeeId || null, l.date,
       l.shiftHours || null, l.platform || null, l.brandHandled || null,
       l.liveDuration || 0, l.sessionCount || 0, l.status || "Present",
-      l.checkInTime || null, l.revenueGenerated || 0,
+      l.checkInTime || null,
+      ...(hasCheckOutTimeField ? [checkOutTimeVal] : []),
+      ...(hasCheckoutDataField ? [serializedCheckoutData] : []),
+      l.revenueGenerated || 0,
       l.conversionRate || 0, l.engagementRate || 0,
       l.orders || 0, l.avgViewDuration ?? null, l.studio || null,
       l.flaggedAsAnomaly ? 1 : 0, l.anomalyReason || null,
       l.isDuplicate ? 1 : 0, l.flaggedAsFraud ? 1 : 0,
       l.fraudReason || null, l.overtimeHours || 0, l.isBackupShift ? 1 : 0,
-      proofUrl || l.proofUrl || l.proof_url || null,
-      proofImage || null,
+      proofUrl,
+      proofImage,
       req.params.id,
     ]);
     res.json({ success: true });

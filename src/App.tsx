@@ -163,6 +163,7 @@ import { ModulePlaceholderPage } from "./components/admin/ModulePlaceholderPage"
 import { WorkspaceBreadcrumb } from "./components/admin/WorkspaceBreadcrumb";
 import { CheckoutConfigModal } from "./components/admin/CheckoutConfigModal";
 import { CheckoutDetailModal } from "./components/admin/CheckoutDetailModal";
+import { EditAttendanceLogModal } from "./components/admin/EditAttendanceLogModal";
 import {
   CHECKOUT_CONFIG_SETTING_KEY,
   DEFAULT_CHECKOUT_FORM_CONFIG,
@@ -1034,6 +1035,7 @@ export default function App() {
   );
   const [isCheckoutConfigModalOpen, setIsCheckoutConfigModalOpen] = useState(false);
   const [checkoutDetailLog, setCheckoutDetailLog] = useState<AttendanceLog | null>(null);
+  const [editingAttendanceLog, setEditingAttendanceLog] = useState<AttendanceLog | null>(null);
   const [dbCheckStateFilter, setDbCheckStateFilter] = useState<"All" | "CheckedInOnly" | "CheckedOut">("All");
 
   useEffect(() => {
@@ -5141,6 +5143,16 @@ export default function App() {
       customAlert("Gagal menghapus data absensi dari server.");
       throw error;
     }
+  };
+
+  const handleMasterEditAttendanceLog = async (updatedLog: AttendanceLog) => {
+    if (authSession?.role !== "master") {
+      customAlert("Hanya Master Admin yang dapat mengedit data absensi.");
+      return;
+    }
+    await logsApi.update(updatedLog.id, updatedLog);
+    setLogs((prev) => prev.map((l) => (l.id === updatedLog.id ? updatedLog : l)));
+    customAlert(`Data absensi ${updatedLog.hostName} (${updatedLog.date}) berhasil diperbarui.`);
   };
 
   const handleUpdateLogStatus = async (
@@ -13152,6 +13164,17 @@ export default function App() {
                                             >
                                               <Eye className="w-4 h-4" />
                                             </button>
+                                            {authSession?.role === "master" && (
+                                              <button
+                                                id={`btn_edit_log_${item.id}`}
+                                                type="button"
+                                                onClick={() => setEditingAttendanceLog(item)}
+                                                className="text-slate-400 hover:text-indigo-600 p-1.5 rounded-lg hover:bg-indigo-50 transition-all cursor-pointer border-0 bg-transparent"
+                                                title="Edit data absensi (Master Admin)"
+                                              >
+                                                <Edit2 className="w-4 h-4" />
+                                              </button>
+                                            )}
                                             <button
                                               id={`btn_delete_log_${item.id}`}
                                               onClick={() => setPendingDeleteLogId(item.id)}
@@ -13256,21 +13279,36 @@ export default function App() {
                                       </span>
                                     ) : null}
                                   </div>
-                                  {(item.checkOutTime || (item.checkoutData && Object.keys(item.checkoutData).length > 0)) && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setCheckoutDetailLog(item);
-                                      }}
-                                      className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[11px] rounded-lg flex items-center gap-1 border-0 transition-colors cursor-pointer"
-                                    >
-                                      <ClipboardList className="w-3 h-3" />
-                                      {item.revenueGenerated
-                                        ? `GMV Rp ${Number(item.revenueGenerated).toLocaleString("id-ID")}`
-                                        : "Detail Checkout"}
-                                    </button>
-                                  )}
+                                  <div className="flex items-center gap-1.5">
+                                    {(item.checkOutTime || (item.checkoutData && Object.keys(item.checkoutData).length > 0)) && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setCheckoutDetailLog(item);
+                                        }}
+                                        className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[11px] rounded-lg flex items-center gap-1 border-0 transition-colors cursor-pointer"
+                                      >
+                                        <ClipboardList className="w-3 h-3" />
+                                        {item.revenueGenerated
+                                          ? `GMV Rp ${Number(item.revenueGenerated).toLocaleString("id-ID")}`
+                                          : "Detail Checkout"}
+                                      </button>
+                                    )}
+                                    {authSession?.role === "master" && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setEditingAttendanceLog(item);
+                                        }}
+                                        className="px-2.5 py-1 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 font-bold text-[11px] rounded-lg flex items-center gap-1 border-0 transition-colors cursor-pointer"
+                                      >
+                                        <Edit2 className="w-3 h-3" />
+                                        Edit
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
                                 {(item.proofImage || item.proof_image || item.proofUrl || item.proof_url) && (
                                   <div className="mt-2.5 pt-2 border-t border-dashed border-slate-200 flex items-center justify-between">
@@ -13379,6 +13417,23 @@ export default function App() {
                   config={checkoutFormConfig}
                   onClose={() => setCheckoutDetailLog(null)}
                 />
+                {authSession?.role === "master" && (
+                  <EditAttendanceLogModal
+                    log={editingAttendanceLog}
+                    hosts={hosts}
+                    brands={
+                      clientBrands.length > 0
+                        ? clientBrands.filter((b) => b.isActive !== false).map((b) => b.name)
+                        : brands
+                    }
+                    platforms={platforms}
+                    shifts={shifts}
+                    studios={studios.map((s) => s.name)}
+                    checkoutConfig={checkoutFormConfig}
+                    onClose={() => setEditingAttendanceLog(null)}
+                    onSave={handleMasterEditAttendanceLog}
+                  />
+                )}
               </div>
             )}
 
