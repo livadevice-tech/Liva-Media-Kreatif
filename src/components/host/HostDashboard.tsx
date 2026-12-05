@@ -1303,8 +1303,17 @@ export default function HostDashboard({
         if (getCutoffMonthForDate(schedule.date) !== hostCutoffPeriod) return;
       }
       
+      const normalizeShiftKey = (val: string) =>
+        String(val || '').toLowerCase().replace(/\s+/g, '').replace(/[–—]/g, '-');
+      const normalizeTextKey = (val: string) => String(val || '').trim().toLowerCase();
       const schedShift = schedule.timeSlot || schedule.shift || '';
-      const hasLog = history.some(h => h.date === schedule.date && h.shift === schedShift && (h.brand === schedule.brandHandled || h.brand === schedule.brand));
+      const schedBrand = schedule.brandHandled || schedule.brand || '';
+      const hasLog = history.some(
+        (h) =>
+          String(h.date || '').split('T')[0] === String(schedule.date || '').split('T')[0] &&
+          normalizeShiftKey(h.shift) === normalizeShiftKey(schedShift) &&
+          normalizeTextKey(h.brand) === normalizeTextKey(schedBrand),
+      );
       
       if (!hasLog) {
         const schedPlatform = schedule.platform || getSchedulePlatform(schedule);
@@ -1958,11 +1967,28 @@ export default function HostDashboard({
           yesterdayDate.setDate(yesterdayDate.getDate() - 1);
           const yesterdayYMD = `${yesterdayDate.getFullYear()}-${String(yesterdayDate.getMonth() + 1).padStart(2, '0')}-${String(yesterdayDate.getDate()).padStart(2, '0')}`;
 
-          const pendingCheckouts = (hostLogs || []).filter((l: any) => {
+          const normalizeShiftKey = (val: string) =>
+            String(val || '').toLowerCase().replace(/\s+/g, '').replace(/[–—]/g, '-');
+
+          const rawPendingCheckouts = (hostLogs || []).filter((l: any) => {
             const logDate = String(l.date || '').split('T')[0].split(' ')[0];
             const isRecent = logDate === todayYMD || logDate === yesterdayYMD;
             const isCheckedIn = Boolean(l.checkInTime || l.status === 'Present' || l.status === 'Late');
             return isRecent && isCheckedIn && !l.checkOutTime;
+          });
+
+          const seenPendingKeys = new Set<string>();
+          const pendingCheckouts = rawPendingCheckouts.filter((l: any) => {
+            const logDate = String(l.date || '').split('T')[0].split(' ')[0];
+            const dedupeKey = [
+              logDate,
+              normalizeShiftKey(l.shiftHours || ''),
+              String(l.brandHandled || '').trim().toLowerCase(),
+              String(l.platform || '').trim().toLowerCase(),
+            ].join('|');
+            if (seenPendingKeys.has(dedupeKey)) return false;
+            seenPendingKeys.add(dedupeKey);
+            return true;
           });
 
           const completedToday = (hostLogs || []).filter((l: any) => {

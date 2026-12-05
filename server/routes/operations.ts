@@ -218,22 +218,22 @@ export async function cleanDuplicateAttendanceLogs(): Promise<number> {
       host_id: string;
       host_name: string;
       date: string;
-      shift_hours: string;
-      brand_handled: string;
-      platform: string;
+      shift_norm: string;
+      brand_norm: string;
+      platform_norm: string;
       cnt: number;
     }>(`
       SELECT 
         COALESCE(host_id, '') as host_id, 
         COALESCE(host_name, '') as host_name, 
         date, 
-        COALESCE(shift_hours, '') as shift_hours, 
-        COALESCE(brand_handled, '') as brand_handled, 
-        COALESCE(platform, '') as platform, 
+        REPLACE(LOWER(TRIM(COALESCE(shift_hours, ''))), ' ', '') as shift_norm, 
+        LOWER(TRIM(COALESCE(brand_handled, ''))) as brand_norm, 
+        LOWER(TRIM(COALESCE(platform, ''))) as platform_norm, 
         COUNT(*) as cnt
       FROM attendance_logs
       WHERE date IS NOT NULL AND shift_hours IS NOT NULL AND brand_handled IS NOT NULL AND platform IS NOT NULL
-      GROUP BY host_id, host_name, date, shift_hours, brand_handled, platform
+      GROUP BY host_id, date, shift_norm, brand_norm, platform_norm
       HAVING cnt > 1
     `);
 
@@ -244,11 +244,15 @@ export async function cleanDuplicateAttendanceLogs(): Promise<number> {
         FROM attendance_logs
         WHERE (host_id = ? OR (host_name IS NOT NULL AND LOWER(TRIM(host_name)) = LOWER(?)))
           AND date = ? 
-          AND LOWER(TRIM(shift_hours)) = LOWER(?) 
-          AND LOWER(TRIM(brand_handled)) = LOWER(?) 
-          AND LOWER(TRIM(platform)) = LOWER(?)
-        ORDER BY (CASE WHEN (proof_url IS NOT NULL AND proof_url != '') OR (proof_image IS NOT NULL AND proof_image != '') THEN 0 ELSE 1 END) ASC, created_at ASC, id ASC
-      `, [g.host_id, g.host_name || g.host_id, g.date, g.shift_hours, g.brand_handled, g.platform]);
+          AND REPLACE(LOWER(TRIM(COALESCE(shift_hours, ''))), ' ', '') = ? 
+          AND LOWER(TRIM(COALESCE(brand_handled, ''))) = ? 
+          AND LOWER(TRIM(COALESCE(platform, ''))) = ?
+        ORDER BY
+          (CASE WHEN check_out_time IS NOT NULL AND check_out_time != '' THEN 0 ELSE 1 END) ASC,
+          (CASE WHEN (proof_url IS NOT NULL AND proof_url != '') OR (proof_image IS NOT NULL AND proof_image != '') THEN 0 ELSE 1 END) ASC,
+          created_at ASC,
+          id ASC
+      `, [g.host_id, g.host_name || g.host_id, g.date, g.shift_norm, g.brand_norm, g.platform_norm]);
 
       if (rows.length > 1) {
         const removeIds = rows.slice(1).map((r) => r.id);
@@ -688,9 +692,9 @@ export function registerOperationsRoutes(app: Express) {
           OR (host_name IS NOT NULL AND LOWER(TRIM(host_name)) = LOWER(?))
         )
         AND date = ?
-        AND LOWER(TRIM(shift_hours)) = LOWER(?)
-        AND LOWER(TRIM(brand_handled)) = LOWER(?)
-        AND LOWER(TRIM(platform)) = LOWER(?)
+        AND REPLACE(LOWER(TRIM(COALESCE(shift_hours, ''))), ' ', '') = REPLACE(LOWER(?), ' ', '')
+        AND LOWER(TRIM(COALESCE(brand_handled, ''))) = LOWER(?)
+        AND LOWER(TRIM(COALESCE(platform, ''))) = LOWER(?)
         LIMIT 1
       `, [
         hostId,
