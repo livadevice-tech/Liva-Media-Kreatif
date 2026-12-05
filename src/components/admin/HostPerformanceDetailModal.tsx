@@ -142,8 +142,6 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
   }, [allHostLogs]);
 
   const totalBrandGmv = reportingSummary?.totalGmv || 0;
-  const totalCheckoutGmv = reportingSummary?.totalCheckoutGmv || 0;
-  const gmvDiff = totalBrandGmv - totalCheckoutGmv;
   const resolvedEmployeeId = employeeId || hostMeta?.employeeId;
 
   const periodLabel =
@@ -170,7 +168,6 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
         Status: log.status,
         "Status Cocok": matched ? matched.matchType : "unmatched",
         "GMV Brand (Rp)": matched && matched.matchType !== "unmatched" ? matched.brandGmv : 0,
-        "GMV Checkout (Rp)": matched ? matched.checkoutGmv : 0,
         Order: matched ? matched.brandOrders : 0,
         "Produk Terjual": matched ? matched.brandProductsSold : 0,
       };
@@ -320,26 +317,17 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
 
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            <span>GMV Checkout Host</span>
+            <span>Rata-rata GMV / Sesi</span>
             <TrendingUp className="w-4 h-4 text-indigo-500" />
           </div>
           <div className="text-xl font-black text-indigo-700 font-mono mt-1.5">
-            {formatRupiah(totalCheckoutGmv)}
+            {formatRupiah(reportingSummary?.avgGmvPerSession || 0)}
           </div>
           <div className="text-[11px] text-slate-500 font-semibold mt-1">
-            {totalBrandGmv > 0 && totalCheckoutGmv > 0 ? (
-              <span>
-                Selisih:{" "}
-                <strong className={gmvDiff >= 0 ? "text-emerald-700" : "text-amber-700"}>
-                  {gmvDiff >= 0 ? "+" : ""}
-                  {formatRupiah(gmvDiff)}
-                </strong>
-              </span>
-            ) : (
-              <span>
-                Rata-rata/sesi: {formatRupiah(reportingSummary?.avgGmvPerSession || 0)}
-              </span>
-            )}
+            Sesi cocok report:{" "}
+            <strong className="text-slate-800">
+              {reportingSummary?.matchedSessions || 0}/{reportingSummary?.totalAttendedSessions || 0} sesi
+            </strong>
           </div>
         </div>
 
@@ -400,13 +388,12 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
                 <th className="py-3 px-4 text-center">Sesi Cocok</th>
                 <th className="py-3 px-4 text-right">Order / Terjual</th>
                 <th className="py-3 px-4 text-right">GMV Reporting Brand</th>
-                <th className="py-3 px-4 text-right">GMV Checkout Host</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {brandBreakdown.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={4} className="py-8 text-center text-slate-400 text-xs">
                     Belum ada sesi live hadir pada periode ini.
                   </td>
                 </tr>
@@ -439,9 +426,6 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
                     <td className="py-3 px-4 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
                       {formatRupiah(item.brandGmv)}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono font-semibold text-indigo-600 whitespace-nowrap">
-                      {item.checkoutGmv > 0 ? formatRupiah(item.checkoutGmv) : "-"}
-                    </td>
                   </tr>
                 ))
               )}
@@ -472,14 +456,13 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
                 <th className="py-3 px-4">In / Out</th>
                 <th className="py-3 px-4 text-center">Status &amp; Cocok</th>
                 <th className="py-3 px-4 text-right">GMV Brand</th>
-                <th className="py-3 px-4 text-right">GMV Checkout</th>
                 <th className="py-3 px-4 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {sortedLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-400 text-xs">
+                  <td colSpan={6} className="py-10 text-center text-slate-400 text-xs">
                     Belum ada riwayat absensi untuk host ini pada periode ini.
                   </td>
                 </tr>
@@ -555,11 +538,6 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
                       <td className="py-3 px-4 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
                         {matched && matched.matchType !== "unmatched"
                           ? formatRupiah(matched.brandGmv)
-                          : "-"}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono font-semibold text-indigo-600 whitespace-nowrap">
-                        {matched && matched.checkoutGmv > 0
-                          ? formatRupiah(matched.checkoutGmv)
                           : "-"}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">

@@ -309,7 +309,6 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
       "GMV Shopee (Rp)": r.shopeeGmv,
       "GMV TikTok (Rp)": r.tiktokGmv,
       "Total GMV Brand (Rp)": r.totalGmv,
-      "GMV Checkout Host (Rp)": r.totalCheckoutGmv,
       Pesanan: r.totalOrders,
       "Produk Terjual": r.totalProductsSold,
       "Rata-rata GMV / Sesi (Rp)": r.avgGmvPerSession,
@@ -752,13 +751,12 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                     <th className="py-3 px-4 text-center">Sesi Cocok</th>
                     <th className="py-3 px-4 text-right">Order / Terjual</th>
                     <th className="py-3 px-4 text-right">Total GMV Brand</th>
-                    <th className="py-3 px-4 text-right">GMV Checkout Host</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {reportingPerformanceByHost.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
+                      <td colSpan={6} className="py-12 text-center text-slate-400 text-xs">
                         Belum ada data absensi host yang cocok pada periode &amp; filter ini.
                       </td>
                     </tr>
@@ -815,9 +813,6 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                         <td className="py-3 px-4 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
                           {formatRupiah(row.totalGmv)}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono font-semibold text-indigo-600 whitespace-nowrap">
-                          {row.totalCheckoutGmv > 0 ? formatRupiah(row.totalCheckoutGmv) : "-"}
-                        </td>
                       </tr>
                     ))
                   )}
@@ -834,7 +829,7 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                   Rincian Pencocokan Absensi × Reporting Brand
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Perbandingan langsung antara data resmi Reporting Brand dan laporan Checkout Host per sesi absen.
+                  Data resmi Reporting Brand yang dicocokkan otomatis dengan setiap sesi absensi host.
                 </p>
               </div>
               <span className="text-[11px] font-mono font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-full">
@@ -850,7 +845,6 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                     <th className="py-3 px-4">Brand &amp; Platform</th>
                     <th className="py-3 px-4 text-center">Status Cocok</th>
                     <th className="py-3 px-4 text-right">GMV Brand</th>
-                    <th className="py-3 px-4 text-right">GMV Checkout</th>
                     <th className="py-3 px-4 text-right">Order / Views</th>
                     <th className="py-3 px-4 text-right">Aksi</th>
                   </tr>
@@ -858,7 +852,7 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {reportingMatchedRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
+                      <td colSpan={6} className="py-12 text-center text-slate-400 text-xs">
                         Belum ada sesi absensi pada rentang tanggal ini.
                       </td>
                     </tr>
@@ -922,9 +916,6 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                           </td>
                           <td className="py-3 px-4 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
                             {matchType !== "unmatched" ? formatRupiah(row.brandGmv) : "-"}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono font-semibold text-indigo-600 whitespace-nowrap">
-                            {row.checkoutGmv > 0 ? formatRupiah(row.checkoutGmv) : "-"}
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             {matchType !== "unmatched" ? (
