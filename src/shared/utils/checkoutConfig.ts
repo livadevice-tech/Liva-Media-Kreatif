@@ -105,7 +105,7 @@ export const DEFAULT_SHOPEE_EXTRA_FIELDS: CheckoutFieldConfig[] = [
   {
     id: "field_shopee_nilai_penjualan_per_pesanan",
     key: "shopee_nilai_penjualan_per_pesanan",
-    label: "Nilai Penjualan per Pesanan (Rp)",
+    label: "Nilai Penjualan per Pesanan",
     type: "currency",
     placeholder: "Contoh: 104368",
     unit: "Rp",
@@ -177,7 +177,7 @@ export const DEFAULT_CHECKOUT_FIELDS: CheckoutFieldConfig[] = [
   {
     id: "field_gmv",
     key: "gmv",
-    label: "Penjualan / GMV Live",
+    label: "Penjualan (Rp)",
     type: "currency",
     placeholder: "Contoh: 2922313",
     unit: "Rp",
@@ -201,7 +201,7 @@ export const DEFAULT_CHECKOUT_FIELDS: CheckoutFieldConfig[] = [
   {
     id: "field_orders",
     key: "orders",
-    label: "Pesanan / Order",
+    label: "Pesanan",
     type: "number",
     placeholder: "Contoh: 28",
     unit: "Order",
@@ -213,7 +213,7 @@ export const DEFAULT_CHECKOUT_FIELDS: CheckoutFieldConfig[] = [
   {
     id: "field_viewers",
     key: "viewers",
-    label: "Penonton / Views",
+    label: "Penonton",
     type: "number",
     placeholder: "Contoh: 523",
     unit: "Views",

@@ -286,19 +286,28 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
   };
 
   const handleApplyShopeeTemplate = () => {
+    const labelRenameMap: Record<string, string> = {
+      gmv: "Penjualan (Rp)",
+      orders: "Pesanan",
+      viewers: "Penonton",
+      shopee_nilai_penjualan_per_pesanan: "Nilai Penjualan per Pesanan",
+    };
     setFields((prev) => {
-      const existingKeys = new Set(prev.map((f) => f.key));
+      const updated = prev.map((f) =>
+        labelRenameMap[f.key] ? { ...f, label: labelRenameMap[f.key] } : f,
+      );
+      const existingKeys = new Set(updated.map((f) => f.key));
       const toAdd = DEFAULT_SHOPEE_EXTRA_FIELDS.filter((f) => !existingKeys.has(f.key)).map((f) => ({
         ...f,
       }));
-      if (toAdd.length === 0) return prev;
-      const notesIdx = prev.findIndex((f) => f.key === "notes" || f.type === "photo");
+      if (toAdd.length === 0) return updated;
+      const notesIdx = updated.findIndex((f) => f.key === "notes" || f.type === "photo");
       if (notesIdx >= 0) {
-        const next = [...prev];
+        const next = [...updated];
         next.splice(notesIdx, 0, ...toAdd);
         return next;
       }
-      return [...prev, ...toAdd];
+      return [...updated, ...toAdd];
     });
     setPlatformView("shopee");
     setFormError(null);
