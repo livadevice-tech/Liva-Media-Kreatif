@@ -1,14 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
-import * as XLSX from "xlsx";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity,
   TrendingUp,
   Clock,
   CheckCircle2,
   AlertTriangle,
   Search,
   Calendar,
-  Download,
   ClipboardList,
   Eye,
   ShoppingBag,
@@ -17,6 +14,11 @@ import {
   Database,
   Loader2,
   ChevronRight,
+  ChevronDown,
+  ChevronLeft,
+  Store,
+  Check,
+  X,
 } from "lucide-react";
 import type { AttendanceLog, HostEmployee } from "../../types";
 import type { BrandPerformanceLogEntry } from "../../shared/types/reporting";
@@ -64,6 +66,55 @@ function formatShortDate(dateStr?: string): string {
   return d.toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
 }
 
+const MONTH_NAMES_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "Mei",
+  "Jun",
+  "Jul",
+  "Agu",
+  "Sep",
+  "Okt",
+  "Nov",
+  "Des",
+];
+
+const MONTH_NAMES_FULL = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+
+type DateFilterMode = "month" | "cutoff" | "day" | "custom";
+
+function getMonthRange(year: number, monthIndex: number): { start: string; end: string } {
+  const start = `${year}-${String(monthIndex + 1).padStart(2, "0")}-01`;
+  const lastDay = new Date(year, monthIndex + 1, 0).getDate();
+  const end = `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+  return { start, end };
+}
+
+function getCutoffRange(year: number, monthIndex: number): { start: string; end: string } {
+  // Cut-off standar Liva: tanggal 16 bulan sebelumnya s/d tanggal 15 bulan dipilih
+  const prevMonthDate = new Date(year, monthIndex - 1, 16);
+  const endDate = new Date(year, monthIndex, 15);
+  return {
+    start: getLocalYMD(prevMonthDate),
+    end: getLocalYMD(endDate),
+  };
+}
+
 export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
   logs,
   hosts,
@@ -72,18 +123,40 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
   onOpenCheckoutDetail,
   onOpenAttendancePhoto,
 }) => {
+  const now = new Date();
   const [activeSubTab, setActiveSubTab] = useState<"performance" | "discipline">("performance");
   const [perfSource, setPerfSource] = useState<"reporting_brand" | "checkout">("reporting_brand");
   const [platformFilter, setPlatformFilter] = useState<"all" | "shopee" | "tiktok">("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedHostId, setSelectedHostId] = useState("all");
   const [selectedBrand, setSelectedBrand] = useState("all");
-  const [dateStart, setDateStart] = useState(() => {
-    const d = new Date();
-    d.setDate(1);
-    return getLocalYMD(d);
-  });
-  const [dateEnd, setDateEnd] = useState(() => getLocalYMD(new Date()));
+
+  // Date filter state (Per Bulan | Cut Off | Per Hari | Custom)
+  const [dateMode, setDateMode] = useState<DateFilterMode>("month");
+  const [pickerYear, setPickerYear] = useState<number>(now.getFullYear());
+  const [selectedMonthIdx, setSelectedMonthIdx] = useState<number>(now.getMonth());
+  const [selectedDay, setSelectedDay] = useState<string>(() => getLocalYMD(now));
+  const [dateStart, setDateStart] = useState<string>(() => getMonthRange(now.getFullYear(), now.getMonth()).start);
+  const [dateEnd, setDateEnd] = useState<string>(() => getMonthRange(now.getFullYear(), now.getMonth()).end);
+
+  // Custom dropdown popovers
+  const [brandDropdownOpen, setBrandDropdownOpen] = useState(false);
+  const [brandSearch, setBrandSearch] = useState("");
+  const [dateDropdownOpen, setDateDropdownOpen] = useState(false);
+  const brandDropdownRef = useRef<HTMLDivElement>(null);
+  const dateDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (brandDropdownRef.current && !brandDropdownRef.current.contains(e.target as Node)) {
+        setBrandDropdownOpen(false);
+      }
+      if (dateDropdownRef.current && !dateDropdownRef.current.contains(e.target as Node)) {
+        setDateDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   const [reportingRows, setReportingRows] = useState<BrandPerformanceLogEntry[]>([]);
   const [isLoadingReporting, setIsLoadingReporting] = useState(false);
@@ -135,31 +208,64 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
     return map;
   }, [clientBrands]);
 
-  const applyQuickRange = (preset: "today" | "7d" | "30d" | "month" | "all") => {
-    const now = new Date();
-    const todayStr = getLocalYMD(now);
-    if (preset === "today") {
-      setDateStart(todayStr);
-      setDateEnd(todayStr);
-    } else if (preset === "7d") {
-      const d = new Date(now);
-      d.setDate(d.getDate() - 6);
-      setDateStart(getLocalYMD(d));
-      setDateEnd(todayStr);
-    } else if (preset === "30d") {
-      const d = new Date(now);
-      d.setDate(d.getDate() - 29);
-      setDateStart(getLocalYMD(d));
-      setDateEnd(todayStr);
-    } else if (preset === "month") {
-      const d = new Date(now.getFullYear(), now.getMonth(), 1);
-      setDateStart(getLocalYMD(d));
-      setDateEnd(todayStr);
-    } else {
-      setDateStart("");
-      setDateEnd("");
-    }
+  const applyMonthFilter = (year: number, monthIdx: number) => {
+    const range = getMonthRange(year, monthIdx);
+    setDateMode("month");
+    setPickerYear(year);
+    setSelectedMonthIdx(monthIdx);
+    setDateStart(range.start);
+    setDateEnd(range.end);
+    setDateDropdownOpen(false);
   };
+
+  const applyCutoffFilter = (year: number, monthIdx: number) => {
+    const range = getCutoffRange(year, monthIdx);
+    setDateMode("cutoff");
+    setPickerYear(year);
+    setSelectedMonthIdx(monthIdx);
+    setDateStart(range.start);
+    setDateEnd(range.end);
+    setDateDropdownOpen(false);
+  };
+
+  const applyDayFilter = (ymd: string) => {
+    setDateMode("day");
+    setSelectedDay(ymd);
+    setDateStart(ymd);
+    setDateEnd(ymd);
+    setDateDropdownOpen(false);
+  };
+
+  const dateFilterSummary = useMemo(() => {
+    if (!dateStart && !dateEnd) return { badge: "Semua", label: "Semua Periode" };
+    if (dateMode === "month") {
+      return {
+        badge: "Per Bulan",
+        label: `${MONTH_NAMES_FULL[selectedMonthIdx]} ${pickerYear}`,
+      };
+    }
+    if (dateMode === "cutoff") {
+      return {
+        badge: "Cut Off",
+        label: `${formatShortDate(dateStart).replace(/\s\d{4}$/, "")} - ${formatShortDate(dateEnd)}`,
+      };
+    }
+    if (dateMode === "day") {
+      return {
+        badge: "Per Hari",
+        label: formatShortDate(dateStart),
+      };
+    }
+    return {
+      badge: "Custom",
+      label:
+        dateStart && dateEnd
+          ? `${formatShortDate(dateStart).replace(/\s\d{4}$/, "")} - ${formatShortDate(dateEnd)}`
+          : dateStart
+            ? `Mulai ${formatShortDate(dateStart)}`
+            : `Sampai ${formatShortDate(dateEnd)}`,
+    };
+  }, [dateMode, dateStart, dateEnd, selectedMonthIdx, pickerYear]);
 
   // Filtered base logs (applies to both Performance and Discipline)
   const filteredBaseLogs = useMemo(() => {
@@ -168,15 +274,14 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
       const logDate = String(log.date || "").split("T")[0];
       if (dateStart && logDate < dateStart) return false;
       if (dateEnd && logDate > dateEnd) return false;
-      if (selectedHostId !== "all" && log.hostId !== selectedHostId) return false;
       if (selectedBrand !== "all" && log.brandHandled !== selectedBrand) return false;
       if (q) {
-        const hay = `${log.hostName || ""} ${log.employeeId || ""} ${log.brandHandled || ""} ${log.platform || ""} ${log.shiftHours || ""}`.toLowerCase();
+        const hay = `${log.hostName || ""} ${log.employeeId || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [logs, dateStart, dateEnd, selectedHostId, selectedBrand, searchQuery]);
+  }, [logs, dateStart, dateEnd, selectedBrand, searchQuery]);
 
   // Platform-filtered logs for Reporting Brand matching
   const platformFilteredAttendedLogs = useMemo(() => {
@@ -297,63 +402,16 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
     return { present, late, excused, absent, missingCheckout, onTimeRate, total: filteredBaseLogs.length };
   }, [disciplineByHost, filteredBaseLogs.length]);
 
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
-
-    const reportingPerfRows = reportingPerformanceByHost.map((r, i) => ({
-      No: i + 1,
-      "Nama Host": r.hostName,
-      "ID Host": r.employeeId || "-",
-      "Sesi Hadir": r.totalAttendedSessions,
-      "Sesi Cocok Report": r.matchedSessions,
-      "GMV Shopee (Rp)": r.shopeeGmv,
-      "GMV TikTok (Rp)": r.tiktokGmv,
-      "Total GMV Brand (Rp)": r.totalGmv,
-      Pesanan: r.totalOrders,
-      "Produk Terjual": r.totalProductsSold,
-      "Rata-rata GMV / Sesi (Rp)": r.avgGmvPerSession,
-    }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(reportingPerfRows), "Performa Reporting Brand");
-
-    const checkoutPerfRows = checkoutPerformanceByHost.map((r, i) => ({
-      No: i + 1,
-      "Nama Host": r.hostName,
-      "ID Host": r.employeeId || "-",
-      "Sesi Shopee": r.shopeeSessions,
-      "GMV Shopee (Rp)": r.shopeeGmv,
-      "Sesi TikTok": r.tiktokSessions,
-      "GMV TikTok (Rp)": r.tiktokGmv,
-      "Total Sesi": r.totalSessions,
-      "Total Durasi (Jam)": r.totalDurationHours,
-      "Pesanan / Produk Terjual": r.totalOrdersOrSold,
-      "Total GMV (Rp)": r.totalGmv,
-      "Rata-rata GMV / Jam (Rp)": r.avgGmvPerHour,
-    }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(checkoutPerfRows), "Performa Checkout Host");
-
-    const discRows = disciplineByHost.map((r, i) => ({
-      No: i + 1,
-      "Nama Host": r.hostName,
-      "ID Host": r.employeeId || "-",
-      "Total Absen": r.totalLogs,
-      Hadir: r.presentCount,
-      Terlambat: r.lateCount,
-      "Izin/Sakit": r.excusedCount,
-      Alpa: r.absentCount,
-      "Rasio Tepat Waktu (%)": r.onTimeRate,
-      "Sudah Checkout": r.checkedOutCount,
-      "Belum Checkout": r.missingCheckoutCount,
-      Predikat: r.grade,
-    }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(discRows), "Kedisiplinan Host");
-
-    XLSX.writeFile(wb, `Monitoring_Host_${dateStart || "all"}_${dateEnd || "all"}.xlsx`);
-  };
-
   const brandOptions = useMemo(() => {
     const fromLogs = logs.map((l) => l.brandHandled).filter(Boolean);
     return Array.from(new Set([...brands, ...fromLogs])).sort();
   }, [brands, logs]);
+
+  const filteredBrandOptions = useMemo(() => {
+    const q = brandSearch.trim().toLowerCase();
+    if (!q) return brandOptions;
+    return brandOptions.filter((b) => b.toLowerCase().includes(q));
+  }, [brandOptions, brandSearch]);
 
   const detailHostData = useMemo(() => {
     if (!selectedDetailHost) return null;
@@ -431,219 +489,437 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
   }
 
   return (
-    <div className="space-y-5 animate-fadeIn">
-      {/* Header & Main Sub-Tab Switcher */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
-              <Activity className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-black text-slate-900 tracking-tight">
-                Monitoring Host
-              </h2>
-              <p className="text-xs text-slate-500 font-medium">
-                Performa penjualan host dari data Reporting Brand yang dicocokkan dengan absensi, serta data kedisiplinan check-in.
-              </p>
-            </div>
+    <div className="space-y-4 animate-fadeIn">
+      {/* Top-Left Navigation Tabs */}
+      <div className="border-b border-slate-200 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-1 sm:gap-2 -mb-px">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab("performance")}
+            className={`px-4 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-2 border-b-2 transition-all cursor-pointer ${
+              activeSubTab === "performance"
+                ? "border-indigo-600 text-indigo-700"
+                : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
+            }`}
+          >
+            <TrendingUp className="w-4 h-4" />
+            <span>Data Performa Host</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab("discipline")}
+            className={`px-4 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-2 border-b-2 transition-all cursor-pointer ${
+              activeSubTab === "discipline"
+                ? "border-indigo-600 text-indigo-700"
+                : "border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300"
+            }`}
+          >
+            <Clock className="w-4 h-4" />
+            <span>Data Kedisiplinan</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 sm:p-4 space-y-3 overflow-visible">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+          {/* 1. Pencarian Berdasarkan Nama Host */}
+          <div className="relative md:col-span-5">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari berdasarkan nama host atau ID..."
+              className="w-full h-10 bg-slate-50/70 hover:bg-white focus:bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 rounded-xl pl-10 pr-8 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                aria-label="Hapus pencarian"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/70">
-              <button
-                type="button"
-                onClick={() => setActiveSubTab("performance")}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer ${
-                  activeSubTab === "performance"
-                    ? "bg-white text-indigo-700 shadow-xs"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                <TrendingUp className="w-3.5 h-3.5" />
-                <span>Data Performance Host</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveSubTab("discipline")}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer ${
-                  activeSubTab === "discipline"
-                    ? "bg-white text-indigo-700 shadow-xs"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                <Clock className="w-3.5 h-3.5" />
-                <span>Data Kedisiplinan</span>
-              </button>
-            </div>
-
+          {/* 2. Custom Dropdown Brand */}
+          <div className="relative md:col-span-3" ref={brandDropdownRef}>
             <button
               type="button"
-              onClick={handleExportExcel}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+              onClick={() => {
+                setBrandDropdownOpen((prev) => !prev);
+                setDateDropdownOpen(false);
+              }}
+              className={`w-full h-10 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-all ${
+                brandDropdownOpen || selectedBrand !== "all"
+                  ? "bg-indigo-50/50 border-indigo-400 text-indigo-800 ring-2 ring-indigo-500/10"
+                  : "bg-slate-50/70 hover:bg-white border-slate-200 text-slate-700"
+              }`}
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export Excel</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Filter Bar */}
-        <div className="p-4 bg-slate-50/70 border-b border-slate-100 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-            <div className="relative lg:col-span-2">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari nama host, ID, brand, atau shift..."
-                className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-indigo-500"
-              />
-            </div>
-
-            <select
-              value={selectedHostId}
-              onChange={(e) => setSelectedHostId(e.target.value)}
-              className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500"
-            >
-              <option value="all">Semua Host</option>
-              {hosts.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={selectedBrand}
-              onChange={(e) => setSelectedBrand(e.target.value)}
-              className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500"
-            >
-              <option value="all">Semua Brand</option>
-              {brandOptions.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-
-            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <input
-                type="date"
-                value={dateStart}
-                onChange={(e) => setDateStart(e.target.value)}
-                className="bg-transparent text-[11px] font-semibold text-slate-700 outline-none w-full"
-              />
-              <span className="text-slate-300">-</span>
-              <input
-                type="date"
-                value={dateEnd}
-                onChange={(e) => setDateEnd(e.target.value)}
-                className="bg-transparent text-[11px] font-semibold text-slate-700 outline-none w-full"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
-                Periode Cepat:
+              <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                <Store
+                  className={`w-4 h-4 shrink-0 ${
+                    selectedBrand !== "all" ? "text-indigo-600" : "text-slate-400"
+                  }`}
+                />
+                <span className="truncate">
+                  {selectedBrand === "all" ? "Semua Brand" : selectedBrand}
+                </span>
               </span>
-              {(
-                [
-                  { id: "today", label: "Hari Ini" },
-                  { id: "7d", label: "7 Hari" },
-                  { id: "30d", label: "30 Hari" },
-                  { id: "month", label: "Bulan Ini" },
-                  { id: "all", label: "Semua" },
-                ] as const
-              ).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => applyQuickRange(p.id)}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-indigo-700 cursor-pointer transition-colors"
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
+              <ChevronDown
+                className={`w-4 h-4 shrink-0 text-slate-400 transition-transform duration-200 ${
+                  brandDropdownOpen ? "rotate-180 text-indigo-600" : ""
+                }`}
+              />
+            </button>
 
-            {activeSubTab === "performance" && (
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Sumber Data Switcher */}
-                <div className="inline-flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => setPerfSource("reporting_brand")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
-                      perfSource === "reporting_brand"
-                        ? "bg-indigo-600 text-white"
-                        : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    <Database className="w-3 h-3" />
-                    <span>Reporting Brand</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPerfSource("checkout")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
-                      perfSource === "checkout"
-                        ? "bg-indigo-600 text-white"
-                        : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    <ClipboardList className="w-3 h-3" />
-                    <span>Checkout Host</span>
-                  </button>
+            {brandDropdownOpen && (
+              <div className="absolute left-0 right-0 sm:min-w-[240px] mt-2 z-40 bg-white rounded-2xl border border-slate-200/90 shadow-xl shadow-slate-900/10 overflow-hidden animate-fadeIn">
+                <div className="p-2 border-b border-slate-100 bg-slate-50/70">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={brandSearch}
+                      onChange={(e) => setBrandSearch(e.target.value)}
+                      placeholder="Cari brand..."
+                      className="w-full bg-white border border-slate-200 rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400"
+                    />
+                  </div>
                 </div>
+                <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBrand("all");
+                      setBrandDropdownOpen(false);
+                      setBrandSearch("");
+                    }}
+                    className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      selectedBrand === "all"
+                        ? "bg-indigo-50 text-indigo-700"
+                        : "text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span>Semua Brand</span>
+                    {selectedBrand === "all" && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                  </button>
+                  {filteredBrandOptions.length === 0 ? (
+                    <div className="py-4 text-center text-[11px] text-slate-400">
+                      Brand tidak ditemukan
+                    </div>
+                  ) : (
+                    filteredBrandOptions.map((b) => (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() => {
+                          setSelectedBrand(b);
+                          setBrandDropdownOpen(false);
+                          setBrandSearch("");
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          selectedBrand === b
+                            ? "bg-indigo-50 text-indigo-700"
+                            : "text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        <span className="truncate">{b}</span>
+                        {selectedBrand === b && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
-                {/* Platform Filter */}
-                <div className="inline-flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200">
+          {/* 3. Custom Dropdown Filter Tanggal (Per Bulan | Cut Off | Per Hari | Custom) */}
+          <div className="relative md:col-span-4" ref={dateDropdownRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setDateDropdownOpen((prev) => !prev);
+                setBrandDropdownOpen(false);
+              }}
+              className={`w-full h-10 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-all ${
+                dateDropdownOpen
+                  ? "bg-indigo-50/50 border-indigo-400 text-indigo-800 ring-2 ring-indigo-500/10"
+                  : "bg-slate-50/70 hover:bg-white border-slate-200 text-slate-700"
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                <Calendar className="w-4 h-4 shrink-0 text-indigo-600" />
+                <span className="px-1.5 py-0.5 rounded-md bg-indigo-100/80 text-indigo-700 text-[10px] font-bold shrink-0">
+                  {dateFilterSummary.badge}
+                </span>
+                <span className="truncate text-slate-800">{dateFilterSummary.label}</span>
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 shrink-0 text-slate-400 transition-transform duration-200 ${
+                  dateDropdownOpen ? "rotate-180 text-indigo-600" : ""
+                }`}
+              />
+            </button>
+
+            {dateDropdownOpen && (
+              <div className="absolute right-0 mt-2 w-full sm:w-[360px] z-40 bg-white rounded-2xl border border-slate-200/90 shadow-xl shadow-slate-900/10 overflow-hidden animate-fadeIn">
+                {/* Mode Tabs */}
+                <div className="p-2 bg-slate-50/90 border-b border-slate-100 grid grid-cols-4 gap-1">
                   {(
                     [
-                      { id: "all", label: "Semua Platform" },
-                      { id: "shopee", label: "Shopee Live" },
-                      { id: "tiktok", label: "TikTok Live" },
+                      { id: "month", label: "Per Bulan" },
+                      { id: "cutoff", label: "Cut Off" },
+                      { id: "day", label: "Per Hari" },
+                      { id: "custom", label: "Custom" },
                     ] as const
-                  ).map((pf) => (
+                  ).map((m) => (
                     <button
-                      key={pf.id}
+                      key={m.id}
                       type="button"
-                      onClick={() => setPlatformFilter(pf.id)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
-                        platformFilter === pf.id
-                          ? pf.id === "shopee"
-                            ? "bg-orange-500 text-white"
-                            : pf.id === "tiktok"
-                              ? "bg-slate-900 text-white"
-                              : "bg-indigo-600 text-white"
-                          : "text-slate-500 hover:text-slate-800"
+                      onClick={() => setDateMode(m.id)}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        dateMode === m.id
+                          ? "bg-indigo-600 text-white shadow-xs"
+                          : "text-slate-600 hover:bg-white hover:text-slate-900"
                       }`}
                     >
-                      {pf.label}
+                      {m.label}
                     </button>
                   ))}
                 </div>
 
-                {perfSource === "reporting_brand" && (
-                  <button
-                    type="button"
-                    onClick={() => loadReportingData()}
-                    disabled={isLoadingReporting}
-                    title="Muat ulang data Reporting Brand"
-                    className="p-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 hover:border-indigo-300 cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingReporting ? "animate-spin" : ""}`} />
-                  </button>
-                )}
+                {/* Mode Content */}
+                <div className="p-3.5">
+                  {(dateMode === "month" || dateMode === "cutoff") && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={() => setPickerYear((y) => y - 1)}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 cursor-pointer transition-colors"
+                          aria-label="Tahun sebelumnya"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <div className="text-center">
+                          <div className="text-sm font-black text-slate-900 font-mono">
+                            {pickerYear}
+                          </div>
+                          {dateMode === "cutoff" && (
+                            <div className="text-[10px] text-slate-500 font-medium">
+                              Periode Cut Off: Tgl 16 bln sebelumnya – Tgl 15
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPickerYear((y) => y + 1)}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 cursor-pointer transition-colors"
+                          aria-label="Tahun berikutnya"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {MONTH_NAMES_SHORT.map((label, idx) => {
+                          const targetRange =
+                            dateMode === "month"
+                              ? getMonthRange(pickerYear, idx)
+                              : getCutoffRange(pickerYear, idx);
+                          const isActive =
+                            dateStart === targetRange.start && dateEnd === targetRange.end;
+                          return (
+                            <button
+                              key={label}
+                              type="button"
+                              onClick={() =>
+                                dateMode === "month"
+                                  ? applyMonthFilter(pickerYear, idx)
+                                  : applyCutoffFilter(pickerYear, idx)
+                              }
+                              className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                                isActive
+                                  ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                                  : "bg-slate-50/70 text-slate-700 border-slate-200/80 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700"
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {dateMode === "day" && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => applyDayFilter(getLocalYMD(new Date()))}
+                          className="py-2 px-3 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 cursor-pointer transition-colors"
+                        >
+                          Hari Ini
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const d = new Date();
+                            d.setDate(d.getDate() - 1);
+                            applyDayFilter(getLocalYMD(d));
+                          }}
+                          className="py-2 px-3 rounded-xl text-xs font-bold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer transition-colors"
+                        >
+                          Kemarin
+                        </button>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                          Pilih Tanggal
+                        </label>
+                        <input
+                          type="date"
+                          value={selectedDay}
+                          onChange={(e) => {
+                            if (e.target.value) applyDayFilter(e.target.value);
+                          }}
+                          className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-semibold text-slate-800 outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {dateMode === "custom" && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                            Dari Tanggal
+                          </label>
+                          <input
+                            type="date"
+                            value={dateStart}
+                            onChange={(e) => setDateStart(e.target.value)}
+                            className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-semibold text-slate-800 outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                            Sampai Tanggal
+                          </label>
+                          <input
+                            type="date"
+                            value={dateEnd}
+                            onChange={(e) => setDateEnd(e.target.value)}
+                            className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-semibold text-slate-800 outline-none"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDateStart("");
+                            setDateEnd("");
+                            setDateDropdownOpen(false);
+                          }}
+                          className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer transition-colors"
+                        >
+                          Semua Periode
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDateDropdownOpen(false)}
+                          className="px-4 py-1.5 rounded-lg text-[11px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs cursor-pointer transition-colors"
+                        >
+                          Terapkan
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
         </div>
+
+        {/* Secondary Controls: Sumber Data & Platform (hanya di tab Performa) */}
+        {activeSubTab === "performance" && (
+          <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 bg-slate-100/80 p-1 rounded-xl border border-slate-200/70">
+                <button
+                  type="button"
+                  onClick={() => setPerfSource("reporting_brand")}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                    perfSource === "reporting_brand"
+                      ? "bg-white text-indigo-700 shadow-2xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <Database className="w-3 h-3" />
+                  <span>Reporting Brand</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPerfSource("checkout")}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                    perfSource === "checkout"
+                      ? "bg-white text-indigo-700 shadow-2xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <ClipboardList className="w-3 h-3" />
+                  <span>Checkout Host</span>
+                </button>
+              </div>
+
+              {perfSource === "reporting_brand" && (
+                <button
+                  type="button"
+                  onClick={() => loadReportingData()}
+                  disabled={isLoadingReporting}
+                  title="Muat ulang data Reporting Brand"
+                  className="p-2 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 hover:border-indigo-300 cursor-pointer disabled:opacity-50 transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingReporting ? "animate-spin" : ""}`} />
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex items-center gap-1 bg-slate-100/80 p-1 rounded-xl border border-slate-200/70">
+              {(
+                [
+                  { id: "all", label: "Semua Platform" },
+                  { id: "shopee", label: "Shopee Live" },
+                  { id: "tiktok", label: "TikTok Live" },
+                ] as const
+              ).map((pf) => (
+                <button
+                  key={pf.id}
+                  type="button"
+                  onClick={() => setPlatformFilter(pf.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
+                    platformFilter === pf.id
+                      ? pf.id === "shopee"
+                        ? "bg-orange-500 text-white shadow-2xs"
+                        : pf.id === "tiktok"
+                          ? "bg-slate-900 text-white shadow-2xs"
+                          : "bg-indigo-600 text-white shadow-2xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {pf.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ==================== TAB 1: DATA PERFORMANCE HOST ==================== */}
