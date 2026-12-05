@@ -455,6 +455,41 @@ export function registerOperationsRoutes(app: Express) {
     return res.status(404).send("File foto bukti checkout tidak ditemukan di server.");
   }));
 
+  // Stream individual multi-photo checkout image directly from MySQL
+  app.get("/api/logs/:id/checkout-photos/:photoId", asyncHandler(async (req: Request, res: Response) => {
+    const row = await queryOne<{ id: string; image_data?: string | null; disk_url?: string | null }>(
+      "SELECT id, image_data, disk_url FROM attendance_checkout_photos WHERE id = ? AND log_id = ? LIMIT 1",
+      [req.params.photoId, req.params.id],
+    );
+    if (!row) {
+      return res.status(404).send("Foto checkout tidak ditemukan.");
+    }
+
+    if (row.image_data && row.image_data.startsWith("data:")) {
+      const matches = row.image_data.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+      if (matches && matches.length === 3) {
+        res.setHeader("Content-Type", matches[1]);
+        res.setHeader("Cache-Control", "public, max-age=86400");
+        return res.send(Buffer.from(matches[2], "base64"));
+      }
+    }
+
+    if (row.disk_url) {
+      const clean = row.disk_url.replace(/^\//, "");
+      const basename = path.basename(clean);
+      const searchDirs = [
+        path.join(process.cwd(), clean),
+        path.join(process.cwd(), "uploads", "attendance", basename),
+        path.join(process.cwd(), "public_html", clean),
+      ];
+      for (const p of searchDirs) {
+        if (fs.existsSync(p)) return res.sendFile(p);
+      }
+    }
+
+    return res.status(404).send("File foto checkout tidak ditemukan di server.");
+  }));
+
   // Host or Admin submits Checkout for an existing attendance log
   app.post("/api/logs/:id/checkout", asyncHandler(async (req: Request, res: Response) => {
     const existing = await queryOne<AttendanceLogRow>("SELECT * FROM attendance_logs WHERE id = ?", [req.params.id]);
@@ -508,7 +543,7 @@ export function registerOperationsRoutes(app: Express) {
         ? body.checkoutProofImage
         : null;
 
-    // Support multiple photos per photo field
+    // Support multiple photos per photo field (stored permanently in MySQL attendance_checkout_photos)
     if (
       body.checkoutPhotosByField &&
       typeof body.checkoutPhotosByField === "object" &&
@@ -517,22 +552,87 @@ export function registerOperationsRoutes(app: Express) {
       for (const [fieldKey, rawList] of Object.entries(body.checkoutPhotosByField as Record<string, unknown>)) {
         if (!Array.isArray(rawList)) continue;
         const savedUrls: string[] = [];
+        const keptPhotoIds: string[] = [];
+        let photoIdx = 0;
+
         for (const item of rawList.slice(0, 10)) {
           if (typeof item !== "string" || !item.trim()) continue;
           if (item.startsWith("data:image/")) {
             if (!checkoutProofImage) checkoutProofImage = item;
-            const savedUrl = saveBase64CheckoutPhoto(item);
-            if (savedUrl) {
-              savedUrls.push(savedUrl);
-              if (!checkoutProofUrl) checkoutProofUrl = savedUrl;
+            const diskUrl = saveBase64CheckoutPhoto(item);
+            const photoId = `cphoto_${Date.now()}_${Math.round(Math.random() * 1e6)}`;
+            const apiPhotoUrl = `/api/logs/${req.params.id}/checkout-photos/${photoId}`;
+            try {
+              await execute(
+                `INSERT INTO attendance_checkout_photos (id, log_id, field_key, photo_index, image_data, disk_url)
+                 VALUES (?, ?, ?, ?, ?, ?)`,
+                [photoId, req.params.id, fieldKey, photoIdx, item, diskUrl],
+              );
+              savedUrls.push(apiPhotoUrl);
+              keptPhotoIds.push(photoId);
+              if (!checkoutProofUrl) checkoutProofUrl = apiPhotoUrl;
+            } catch (dbErr) {
+              console.warn("Gagal menyimpan foto checkout ke MySQL, fallback ke disk URL:", dbErr);
+              if (diskUrl) {
+                savedUrls.push(diskUrl);
+                if (!checkoutProofUrl) checkoutProofUrl = diskUrl;
+              }
             }
+            photoIdx += 1;
           } else if (item.startsWith("/") || item.startsWith("http")) {
-            savedUrls.push(item);
-            if (!checkoutProofUrl) checkoutProofUrl = item;
+            const matchExisting = item.match(/\/checkout-photos\/([^/?#]+)/);
+            if (matchExisting && matchExisting[1]) {
+              keptPhotoIds.push(matchExisting[1]);
+              savedUrls.push(item);
+            } else if (item.startsWith("/uploads/")) {
+              // Migrate existing disk-only checkout photo into MySQL so it survives future redeploys
+              let migratedUrl = item;
+              try {
+                const diskPath = path.join(process.cwd(), item.replace(/^\//, ""));
+                if (fs.existsSync(diskPath)) {
+                  const buf = fs.readFileSync(diskPath);
+                  const ext = path.extname(diskPath).toLowerCase();
+                  const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+                  const dataUrl = `data:${mime};base64,${buf.toString("base64")}`;
+                  const photoId = `cphoto_${Date.now()}_${Math.round(Math.random() * 1e6)}`;
+                  await execute(
+                    `INSERT INTO attendance_checkout_photos (id, log_id, field_key, photo_index, image_data, disk_url)
+                     VALUES (?, ?, ?, ?, ?, ?)`,
+                    [photoId, req.params.id, fieldKey, photoIdx, dataUrl, item],
+                  );
+                  migratedUrl = `/api/logs/${req.params.id}/checkout-photos/${photoId}`;
+                  keptPhotoIds.push(photoId);
+                }
+              } catch {}
+              savedUrls.push(migratedUrl);
+            } else {
+              savedUrls.push(item);
+            }
+            if (!checkoutProofUrl) checkoutProofUrl = savedUrls[savedUrls.length - 1];
+            photoIdx += 1;
           }
         }
+
+        // Clean up removed photos for this log + fieldKey when editing checkout
+        try {
+          if (keptPhotoIds.length > 0) {
+            const placeholders = keptPhotoIds.map(() => "?").join(",");
+            await execute(
+              `DELETE FROM attendance_checkout_photos WHERE log_id = ? AND field_key = ? AND id NOT IN (${placeholders})`,
+              [req.params.id, fieldKey, ...keptPhotoIds],
+            );
+          } else {
+            await execute(
+              `DELETE FROM attendance_checkout_photos WHERE log_id = ? AND field_key = ?`,
+              [req.params.id, fieldKey],
+            );
+          }
+        } catch {}
+
         if (savedUrls.length > 0) {
           checkoutData[fieldKey] = savedUrls;
+        } else {
+          delete checkoutData[fieldKey];
         }
       }
     }

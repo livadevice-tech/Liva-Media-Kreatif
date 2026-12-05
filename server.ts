@@ -202,6 +202,7 @@ app.use("/api", (req, res, next) => {
   if (req.method === "GET" && req.path === "/client-brands/public-list") return next();
   if (req.method === "GET" && req.path.match(/^\/logs\/[^/]+\/proof$/)) return next();
   if (req.method === "GET" && req.path.match(/^\/logs\/[^/]+\/checkout-proof$/)) return next();
+  if (req.method === "GET" && req.path.match(/^\/logs\/[^/]+\/checkout-photos\/[^/]+$/)) return next();
   if (req.method === "GET" && req.path.match(/^\/tasks\/brief-image/)) return next();
   if (req.method === "GET" && req.path.match(/^\/uploads\//)) return next();
   if (req.method === "GET" && req.path.match(/^\/signatures\/public\/[^/]+$/)) return next();
@@ -1506,6 +1507,25 @@ async function runMigrations() {
       }
     }
   }
+  // Checkout photos table for permanent multi-image storage in MySQL
+  try {
+    await execute(`
+      CREATE TABLE IF NOT EXISTS attendance_checkout_photos (
+        id VARCHAR(100) PRIMARY KEY,
+        log_id VARCHAR(100) NOT NULL,
+        field_key VARCHAR(100) NOT NULL,
+        photo_index INT DEFAULT 0,
+        image_data LONGTEXT NOT NULL,
+        disk_url TEXT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_checkout_photos_log (log_id)
+      )
+    `, []);
+    console.log('✅ Migration: Tabel attendance_checkout_photos dipastikan ada.');
+  } catch (e: any) {
+    console.warn('Migration attendance_checkout_photos warning:', e?.message);
+  }
+
   // Role & editable_tabs columns on admin_accounts
   const adminRoleCols: Array<{ col: string; def: string }> = [
     { col: "role", def: "VARCHAR(50) DEFAULT 'admin'" },
