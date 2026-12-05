@@ -13013,19 +13013,41 @@ export default function App() {
                                           return (
                                             <div className="flex flex-col gap-1">
                                               <div className="flex items-center gap-1 whitespace-nowrap">
-                                                <span
-                                                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (item.proofImage || item.proof_image || item.proofUrl || item.proof_url) {
+                                                      handleOpenPhotoModal(item);
+                                                    } else {
+                                                      customAlert("Data absen ini belum memiliki lampiran foto kehadiran.");
+                                                    }
+                                                  }}
+                                                  title={
+                                                    item.proofImage || item.proof_image || item.proofUrl || item.proof_url
+                                                      ? "Klik untuk melihat foto absen masuk"
+                                                      : "Belum ada foto absen masuk"
+                                                  }
+                                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border transition-colors cursor-pointer ${
                                                     checkState.isCheckedIn
-                                                      ? "bg-blue-50 text-blue-700 border-blue-200"
-                                                      : "bg-slate-50 text-slate-400 border-slate-200"
+                                                      ? "bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200"
+                                                      : "bg-slate-50 hover:bg-slate-100 text-slate-400 border-slate-200"
                                                   }`}
                                                 >
-                                                  IN {item.checkInTime ? item.checkInTime.substring(0, 5) : "-"}
-                                                </span>
+                                                  <span>IN {item.checkInTime ? item.checkInTime.substring(0, 5) : "-"}</span>
+                                                </button>
                                                 {checkState.isCheckedOut ? (
-                                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                                    OUT {item.checkOutTime?.substring(0, 5)}
-                                                  </span>
+                                                  <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                      e.stopPropagation();
+                                                      setCheckoutDetailLog(item);
+                                                    }}
+                                                    title="Klik untuk melihat data laporan checkout"
+                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
+                                                  >
+                                                    <span>OUT {item.checkOutTime?.substring(0, 5)}</span>
+                                                  </button>
                                                 ) : checkState.isCheckedIn ? (
                                                   <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                                                     Belum Out
@@ -13276,13 +13298,33 @@ export default function App() {
                                 </div>
                                 <div className="mt-2.5 pt-2 border-t border-dashed border-slate-200 flex items-center justify-between gap-2 flex-wrap">
                                   <div className="flex items-center gap-1.5">
-                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (item.proofImage || item.proof_image || item.proofUrl || item.proof_url) {
+                                          handleOpenPhotoModal(item);
+                                        } else {
+                                          customAlert("Data absen ini belum memiliki lampiran foto kehadiran.");
+                                        }
+                                      }}
+                                      title="Klik untuk melihat foto absen masuk"
+                                      className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors cursor-pointer"
+                                    >
                                       IN {item.checkInTime ? item.checkInTime.substring(0, 5) : "-"}
-                                    </span>
+                                    </button>
                                     {item.checkOutTime ? (
-                                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setCheckoutDetailLog(item);
+                                        }}
+                                        title="Klik untuk melihat data laporan checkout"
+                                        className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
+                                      >
                                         OUT {item.checkOutTime.substring(0, 5)}
-                                      </span>
+                                      </button>
                                     ) : getAttendanceCheckState(item).isCheckedIn ? (
                                       <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                                         Belum Checkout
