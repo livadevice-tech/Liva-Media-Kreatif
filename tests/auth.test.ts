@@ -118,3 +118,45 @@ test("db test access is limited to master and admin sessions", () => {
   assert.equal(canAccessDbTest({ role: "host", subjectId: "h", expiresAt: 1 }), false);
   assert.equal(canAccessDbTest(null), false);
 });
+
+test("admin sessions with editableTabs can view/create/delete accessible tabs but only PUT/PATCH editable tabs", () => {
+  const partialEditAdmin = {
+    role: "admin" as const,
+    subjectId: "admin_2",
+    expiresAt: 1,
+    accessTabs: ["database", "data_brand"],
+    editableTabs: ["database"],
+  };
+
+  // Accessible & editable tab (database)
+  assert.equal(isRequestAllowed(partialEditAdmin, "GET", "/logs"), true);
+  assert.equal(isRequestAllowed(partialEditAdmin, "POST", "/logs"), true);
+  assert.equal(isRequestAllowed(partialEditAdmin, "PUT", "/logs/log_1"), true);
+  assert.equal(isRequestAllowed(partialEditAdmin, "DELETE", "/logs/log_1"), true);
+
+  // Accessible but NOT editable tab (brands)
+  assert.equal(isRequestAllowed(partialEditAdmin, "GET", "/client-brands"), true);
+  assert.equal(isRequestAllowed(partialEditAdmin, "POST", "/client-brands"), true);
+  assert.equal(isRequestAllowed(partialEditAdmin, "DELETE", "/client-brands/b_1"), true);
+  assert.equal(isRequestAllowed(partialEditAdmin, "PUT", "/client-brands/b_1"), false);
+  assert.equal(isRequestAllowed(partialEditAdmin, "PATCH", "/client-brands/b_1"), false);
+
+  // No-edit admin
+  const noEditAdmin = {
+    role: "admin" as const,
+    subjectId: "admin_3",
+    expiresAt: 1,
+    accessTabs: ["database"],
+    editableTabs: [],
+  };
+  assert.equal(isRequestAllowed(noEditAdmin, "GET", "/logs"), true);
+  assert.equal(isRequestAllowed(noEditAdmin, "POST", "/logs"), true);
+  assert.equal(isRequestAllowed(noEditAdmin, "DELETE", "/logs/log_1"), true);
+  assert.equal(isRequestAllowed(noEditAdmin, "PUT", "/logs/log_1"), false);
+
+  // Master admin has full access & edit everywhere
+  const masterSession = { role: "master" as const, subjectId: "master_2", expiresAt: 1 };
+  assert.equal(isRequestAllowed(masterSession, "PUT", "/logs/log_1"), true);
+  assert.equal(isRequestAllowed(masterSession, "PUT", "/client-brands/b_1"), true);
+  assert.equal(isRequestAllowed(masterSession, "POST", "/admin-accounts"), true);
+});

@@ -157,7 +157,16 @@ export function isRequestAllowed(
 
   if (session.role === "admin") {
     const requiredTabs = getAdminRequiredTabs(path);
-    return requiredTabs ? canAccessAnyTab(session.accessTabs, requiredTabs) : false;
+    if (!requiredTabs || !canAccessAnyTab(session.accessTabs, requiredTabs)) {
+      return false;
+    }
+    if (
+      (method === "PUT" || method === "PATCH") &&
+      Array.isArray(session.editableTabs)
+    ) {
+      return canAccessAnyTab(session.editableTabs, requiredTabs);
+    }
+    return true;
   }
 
   if (session.role === "host") {

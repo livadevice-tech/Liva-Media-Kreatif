@@ -9,7 +9,9 @@ export interface AdminAccount {
   username: string;
   password?: string;
   hasPassword?: boolean;
+  role?: "master" | "admin";
   accessTabs: string[];
+  editableTabs?: string[];
 }
 
 export type UserRole = "Admin" | "Manager" | "Host";

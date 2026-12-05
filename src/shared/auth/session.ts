@@ -5,4 +5,5 @@ export interface AuthSession {
   subjectId: string;
   expiresAt: number;
   accessTabs?: string[];
+  editableTabs?: string[];
 }

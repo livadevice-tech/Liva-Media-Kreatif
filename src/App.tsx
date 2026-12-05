@@ -1774,10 +1774,20 @@ export default function App() {
   const [newAdminName, setNewAdminName] = useState("");
   const [newAdminUser, setNewAdminUser] = useState("");
   const [newAdminPass, setNewAdminPass] = useState("");
+  const [newAdminRole, setNewAdminRole] = useState<"master" | "admin">("admin");
   const [newAdminAccess, setNewAdminAccess] = useState<string[]>([]);
+  const [newAdminEditableTabs, setNewAdminEditableTabs] = useState<string[]>([]);
   const [editingAdminId, setEditingAdminId] = useState<string | null>(null);
   const [showFormAdminPass, setShowFormAdminPass] = useState(true);
   const [visibleAdminPasswordIds, setVisibleAdminPasswordIds] = useState<string[]>([]);
+
+  const canEditTab = useCallback(
+    (...tabs: string[]) =>
+      authSession?.role === "master" ||
+      canAccessAnyTab(authSession?.editableTabs, tabs),
+    [authSession],
+  );
+  const canEditAttendanceLogs = canEditTab("database", "absensi");
 
   useEffect(() => {
     sessionStorage.setItem(
@@ -5146,8 +5156,8 @@ export default function App() {
   };
 
   const handleMasterEditAttendanceLog = async (updatedLog: AttendanceLog) => {
-    if (authSession?.role !== "master") {
-      customAlert("Hanya Master Admin yang dapat mengedit data absensi.");
+    if (!canEditAttendanceLogs) {
+      customAlert("Akun Anda tidak memiliki izin edit untuk data absensi.");
       return;
     }
     await logsApi.update(updatedLog.id, updatedLog);
@@ -13164,13 +13174,13 @@ export default function App() {
                                             >
                                               <Eye className="w-4 h-4" />
                                             </button>
-                                            {authSession?.role === "master" && (
+                                            {canEditAttendanceLogs && (
                                               <button
                                                 id={`btn_edit_log_${item.id}`}
                                                 type="button"
                                                 onClick={() => setEditingAttendanceLog(item)}
                                                 className="text-slate-400 hover:text-indigo-600 p-1.5 rounded-lg hover:bg-indigo-50 transition-all cursor-pointer border-0 bg-transparent"
-                                                title="Edit data absensi (Master Admin)"
+                                                title="Edit data absensi"
                                               >
                                                 <Edit2 className="w-4 h-4" />
                                               </button>
@@ -13295,7 +13305,7 @@ export default function App() {
                                           : "Detail Checkout"}
                                       </button>
                                     )}
-                                    {authSession?.role === "master" && (
+                                    {canEditAttendanceLogs && (
                                       <button
                                         type="button"
                                         onClick={(e) => {
@@ -13417,7 +13427,7 @@ export default function App() {
                   config={checkoutFormConfig}
                   onClose={() => setCheckoutDetailLog(null)}
                 />
-                {authSession?.role === "master" && (
+                {canEditAttendanceLogs && (
                   <EditAttendanceLogModal
                     log={editingAttendanceLog}
                     hosts={hosts}
@@ -14802,8 +14812,13 @@ export default function App() {
                                 setNewAdminName("");
                                 setNewAdminUser("");
                                 setNewAdminPass("");
+                                setNewAdminRole("admin");
                                 setNewAdminAccess([]);
+                                setNewAdminEditableTabs([]);
                               } else {
+                                setNewAdminRole("admin");
+                                setNewAdminAccess([]);
+                                setNewAdminEditableTabs([]);
                                 setShowAdminAccountForm(true);
                               }
                             }}
@@ -14829,6 +14844,11 @@ export default function App() {
                                 )
                                   return;
 
+                                const cleanedEditableTabs =
+                                  newAdminRole === "master"
+                                    ? []
+                                    : newAdminEditableTabs.filter((t) => newAdminAccess.includes(t));
+
                                 try {
                                   if (editingAdminId) {
                                     const existing = adminAccounts.find((a) => a.id === editingAdminId);
@@ -14838,7 +14858,9 @@ export default function App() {
                                       username: newAdminUser,
                                       password: newAdminPass || existing?.password || "",
                                       hasPassword: Boolean(newAdminPass || existing?.hasPassword || existing?.password),
-                                      accessTabs: newAdminAccess,
+                                      role: newAdminRole,
+                                      accessTabs: newAdminRole === "master" ? [] : newAdminAccess,
+                                      editableTabs: cleanedEditableTabs,
                                     };
                                     if (typeof adminAccountsApi !== "undefined" && adminAccountsApi.update) {
                                       await adminAccountsApi.update(editingAdminId, updatedAdmin);
@@ -14857,7 +14879,9 @@ export default function App() {
                                       username: newAdminUser,
                                       password: newAdminPass,
                                       hasPassword: Boolean(newAdminPass),
-                                      accessTabs: newAdminAccess,
+                                      role: newAdminRole,
+                                      accessTabs: newAdminRole === "master" ? [] : newAdminAccess,
+                                      editableTabs: cleanedEditableTabs,
                                     };
                                     if (typeof adminAccountsApi !== "undefined" && adminAccountsApi.create) {
                                       const res = await adminAccountsApi.create(newAdmin);
@@ -14873,7 +14897,9 @@ export default function App() {
                                   setNewAdminName("");
                                   setNewAdminUser("");
                                   setNewAdminPass("");
+                                  setNewAdminRole("admin");
                                   setNewAdminAccess([]);
+                                  setNewAdminEditableTabs([]);
                                   setEditingAdminId(null);
                                   setShowAdminAccountForm(false);
                                 } catch (error) {
@@ -14973,17 +14999,89 @@ export default function App() {
                                 </div>
                               </div>
 
+                              {/* Pilihan Status Role */}
+                              <div className="mb-5">
+                                <label className="block text-xs font-bold text-slate-700 mb-2">
+                                  Status Role Akun
+                                </label>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <button
+                                    type="button"
+                                    onClick={() => setNewAdminRole("master")}
+                                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                                      newAdminRole === "master"
+                                        ? "bg-purple-50 border-purple-400 ring-1 ring-purple-400/40 shadow-xs"
+                                        : "bg-white border-slate-200 hover:border-purple-200"
+                                    }`}
+                                  >
+                                    <div
+                                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                        newAdminRole === "master"
+                                          ? "bg-purple-600 text-white"
+                                          : "bg-slate-100 text-slate-500"
+                                      }`}
+                                    >
+                                      <ShieldCheck className="w-4 h-4" />
+                                    </div>
+                                    <div>
+                                      <div className="text-xs font-black text-slate-900">
+                                        Master Admin
+                                      </div>
+                                      <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                                        Akses penuh ke semua menu dan dapat mengedit seluruh data tanpa batasan.
+                                      </p>
+                                    </div>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => setNewAdminRole("admin")}
+                                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                                      newAdminRole === "admin"
+                                        ? "bg-indigo-50 border-indigo-400 ring-1 ring-indigo-400/40 shadow-xs"
+                                        : "bg-white border-slate-200 hover:border-indigo-200"
+                                    }`}
+                                  >
+                                    <div
+                                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                        newAdminRole === "admin"
+                                          ? "bg-indigo-600 text-white"
+                                          : "bg-slate-100 text-slate-500"
+                                      }`}
+                                    >
+                                      <Users className="w-4 h-4" />
+                                    </div>
+                                    <div>
+                                      <div className="text-xs font-black text-slate-900">
+                                        Admin
+                                      </div>
+                                      <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                                        Pilih menu yang bisa diakses (Lihat, Input, Hapus) dan tentukan menu mana yang diizinkan untuk Edit.
+                                      </p>
+                                    </div>
+                                  </button>
+                                </div>
+                              </div>
+
+                              {newAdminRole === "master" ? (
+                                <div className="mb-6 p-4 rounded-xl bg-purple-50/70 border border-purple-200 flex items-center gap-3 text-xs text-purple-900 font-semibold">
+                                  <ShieldCheck className="w-5 h-5 text-purple-600 shrink-0" />
+                                  <span>
+                                    Role <strong>Master Admin</strong> otomatis mendapatkan akses penuh ke seluruh menu sidebar dan izin Edit untuk semua data.
+                                  </span>
+                                </div>
+                              ) : (
                               <div className="mb-6">
                                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                                   <div>
                                     <label className="block text-xs font-bold text-slate-700">
-                                      Pilih Hak Akses Menu Sidebar
+                                      Pengaturan Hak Akses & Izin Edit per Menu
                                     </label>
                                     <p className="text-[11px] text-slate-500 font-medium">
-                                      Centang menu-menu yang diperbolehkan diakses oleh akun admin ini:
+                                      Centang menu untuk izin <strong>Lihat, Input & Hapus</strong>. Aktifkan tombol <strong>Edit</strong> hanya pada menu yang datanya boleh diedit.
                                     </p>
                                   </div>
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -14995,7 +15093,26 @@ export default function App() {
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => setNewAdminAccess([])}
+                                      onClick={() => {
+                                        setNewAdminEditableTabs([...newAdminAccess]);
+                                      }}
+                                      className="px-2.5 py-1 text-[11px] font-bold text-emerald-700 bg-white hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer border border-emerald-200 shadow-2xs"
+                                    >
+                                      Izinkan Edit Semua
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setNewAdminEditableTabs([])}
+                                      className="px-2.5 py-1 text-[11px] font-bold text-amber-700 bg-white hover:bg-amber-50 rounded-lg transition-colors cursor-pointer border border-amber-200 shadow-2xs"
+                                    >
+                                      Tanpa Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setNewAdminAccess([]);
+                                        setNewAdminEditableTabs([]);
+                                      }}
                                       className="px-2.5 py-1 text-[11px] font-bold text-slate-600 bg-white hover:bg-slate-50 rounded-lg transition-colors cursor-pointer border border-slate-200 shadow-2xs"
                                     >
                                       Hapus Semua
@@ -15035,6 +15152,11 @@ export default function App() {
                                                     (id) => !groupItemIds.includes(id),
                                                   ),
                                                 );
+                                                setNewAdminEditableTabs(
+                                                  newAdminEditableTabs.filter(
+                                                    (id) => !groupItemIds.includes(id),
+                                                  ),
+                                                );
                                               } else {
                                                 const merged = Array.from(
                                                   new Set([...newAdminAccess, ...groupItemIds]),
@@ -15050,49 +15172,84 @@ export default function App() {
                                           </button>
                                         </div>
 
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                                           {group.items.map((tab) => {
                                             const Icon = tab.icon;
                                             const isChecked = newAdminAccess.includes(tab.id);
+                                            const isEditable = newAdminEditableTabs.includes(tab.id);
 
                                             return (
-                                              <label
+                                              <div
                                                 key={tab.id}
-                                                className={`flex items-center gap-2.5 p-2.5 rounded-lg border transition-all cursor-pointer ${
+                                                className={`flex items-center justify-between gap-2 p-2.5 rounded-lg border transition-all ${
                                                   isChecked
                                                     ? "bg-indigo-50/70 border-indigo-300 text-indigo-900 shadow-2xs"
                                                     : "bg-white border-slate-200/80 hover:border-indigo-200 text-slate-700"
                                                 }`}
                                               >
-                                                <input
-                                                  type="checkbox"
-                                                  checked={isChecked}
-                                                  onChange={(e) => {
-                                                    if (e.target.checked)
-                                                      setNewAdminAccess([
-                                                        ...newAdminAccess,
-                                                        tab.id,
-                                                      ]);
-                                                    else
-                                                      setNewAdminAccess(
-                                                        newAdminAccess.filter(
-                                                          (id) => id !== tab.id,
-                                                        ),
+                                                <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                                                  <input
+                                                    type="checkbox"
+                                                    checked={isChecked}
+                                                    onChange={(e) => {
+                                                      if (e.target.checked) {
+                                                        setNewAdminAccess([
+                                                          ...newAdminAccess,
+                                                          tab.id,
+                                                        ]);
+                                                      } else {
+                                                        setNewAdminAccess(
+                                                          newAdminAccess.filter(
+                                                            (id) => id !== tab.id,
+                                                          ),
+                                                        );
+                                                        setNewAdminEditableTabs(
+                                                          newAdminEditableTabs.filter(
+                                                            (id) => id !== tab.id,
+                                                          ),
+                                                        );
+                                                      }
+                                                    }}
+                                                    className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 shrink-0"
+                                                  />
+                                                  <Icon
+                                                    className={`w-3.5 h-3.5 shrink-0 ${
+                                                      isChecked
+                                                        ? "text-indigo-600"
+                                                        : "text-slate-400"
+                                                    }`}
+                                                  />
+                                                  <span className="text-xs font-semibold leading-tight select-none truncate">
+                                                    {tab.label}
+                                                  </span>
+                                                </label>
+
+                                                {isChecked && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      setNewAdminEditableTabs((prev) =>
+                                                        prev.includes(tab.id)
+                                                          ? prev.filter((id) => id !== tab.id)
+                                                          : [...prev, tab.id],
                                                       );
-                                                  }}
-                                                  className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
-                                                />
-                                                <Icon
-                                                  className={`w-4 h-4 shrink-0 ${
-                                                    isChecked
-                                                      ? "text-indigo-600"
-                                                      : "text-slate-400"
-                                                  }`}
-                                                />
-                                                <span className="text-xs font-semibold leading-tight select-none">
-                                                  {tab.label}
-                                                </span>
-                                              </label>
+                                                    }}
+                                                    title={
+                                                      isEditable
+                                                        ? "Diizinkan Edit data di menu ini (klik untuk nonaktifkan)"
+                                                        : "Hanya Lihat, Input & Hapus — tidak bisa Edit (klik untuk izinkan Edit)"
+                                                    }
+                                                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1 ${
+                                                      isEditable
+                                                        ? "bg-emerald-600 text-white border-emerald-600"
+                                                        : "bg-white text-slate-500 border-slate-200 hover:border-emerald-300 hover:text-emerald-700"
+                                                    }`}
+                                                  >
+                                                    <Edit2 className="w-2.5 h-2.5" />
+                                                    <span>{isEditable ? "Edit" : "No Edit"}</span>
+                                                  </button>
+                                                )}
+                                              </div>
                                             );
                                           })}
                                         </div>
@@ -15101,6 +15258,7 @@ export default function App() {
                                   })}
                                 </div>
                               </div>
+                              )}
 
                               <div className="flex justify-end">
                                 <button
@@ -15130,7 +15288,9 @@ export default function App() {
                                       setNewAdminName(ad.name);
                                       setNewAdminUser(ad.username);
                                       setNewAdminPass(ad.password || "");
-                                      setNewAdminAccess(ad.accessTabs);
+                                      setNewAdminRole(ad.role === "master" ? "master" : "admin");
+                                      setNewAdminAccess(ad.accessTabs || []);
+                                      setNewAdminEditableTabs(ad.editableTabs || []);
                                       setShowFormAdminPass(true);
                                       setShowAdminAccountForm(true);
                                     }}
@@ -15164,9 +15324,21 @@ export default function App() {
                                   </button>
                                 </div>
 
-                                <h5 className="text-sm font-black text-slate-800 mb-2">
-                                  {ad.name}
-                                </h5>
+                                <div className="flex items-center gap-2 mb-2 pr-14 flex-wrap">
+                                  <h5 className="text-sm font-black text-slate-800">
+                                    {ad.name}
+                                  </h5>
+                                  {ad.role === "master" ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                                      <ShieldCheck className="w-3 h-3" />
+                                      Master Admin
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                                      Admin
+                                    </span>
+                                  )}
+                                </div>
 
                                 <div className="bg-slate-50/80 border border-slate-200/70 rounded-xl p-2.5 mb-3 space-y-1.5">
                                   <div className="flex items-center justify-between text-xs">
@@ -15241,7 +15413,9 @@ export default function App() {
                                               setNewAdminName(ad.name);
                                               setNewAdminUser(ad.username);
                                               setNewAdminPass("");
-                                              setNewAdminAccess(ad.accessTabs);
+                                              setNewAdminRole(ad.role === "master" ? "master" : "admin");
+                                              setNewAdminAccess(ad.accessTabs || []);
+                                              setNewAdminEditableTabs(ad.editableTabs || []);
                                               setShowFormAdminPass(true);
                                               setShowAdminAccountForm(true);
                                             }}
@@ -15256,27 +15430,50 @@ export default function App() {
                                   </div>
                                 </div>
 
-                                <div className="text-[10px] font-bold text-slate-500 mb-1.5 uppercase">
-                                  Akses yang diberikan ({ad.accessTabs.length}):
-                                </div>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {ad.accessTabs.length === 0 ? (
-                                    <span className="text-[10px] text-red-500 bg-red-50 px-2 py-0.5 rounded font-medium">
-                                      Tidak ada akses
-                                    </span>
-                                  ) : (
-                                    ad.accessTabs.map((tab) => {
-                                      return (
-                                        <span
-                                          key={tab}
-                                          className="text-[9px] bg-indigo-50 text-indigo-700 border border-indigo-100/70 px-2 py-0.5 rounded font-semibold"
-                                        >
-                                          {SIDEBAR_TAB_LABEL_MAP[tab] || tab.replace(/_/g, " ")}
+                                {ad.role === "master" ? (
+                                  <div className="text-[11px] font-semibold text-purple-700 bg-purple-50/70 border border-purple-100 rounded-lg px-3 py-2 flex items-center gap-2">
+                                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Akses penuh semua menu &amp; dapat mengedit seluruh data.</span>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 mb-1.5 uppercase">
+                                      <span>Akses diberikan ({ad.accessTabs.length}):</span>
+                                      <span className="text-emerald-600 normal-case font-semibold">
+                                        Bisa Edit: {(ad.editableTabs || []).filter((t) => ad.accessTabs.includes(t)).length} menu
+                                      </span>
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {ad.accessTabs.length === 0 ? (
+                                        <span className="text-[10px] text-red-500 bg-red-50 px-2 py-0.5 rounded font-medium">
+                                          Tidak ada akses
                                         </span>
-                                      );
-                                    })
-                                  )}
-                                </div>
+                                      ) : (
+                                        ad.accessTabs.map((tab) => {
+                                          const canEditThisTab = (ad.editableTabs || []).includes(tab);
+                                          return (
+                                            <span
+                                              key={tab}
+                                              title={
+                                                canEditThisTab
+                                                  ? "Bisa Lihat, Input, Hapus & Edit"
+                                                  : "Hanya Lihat, Input & Hapus (Tidak bisa Edit)"
+                                              }
+                                              className={`text-[9px] px-2 py-0.5 rounded font-semibold inline-flex items-center gap-1 border ${
+                                                canEditThisTab
+                                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                  : "bg-indigo-50 text-indigo-700 border-indigo-100/70"
+                                              }`}
+                                            >
+                                              {canEditThisTab && <Edit2 className="w-2.5 h-2.5" />}
+                                              {SIDEBAR_TAB_LABEL_MAP[tab] || tab.replace(/_/g, " ")}
+                                            </span>
+                                          );
+                                        })
+                                      )}
+                                    </div>
+                                  </>
+                                )}
                               </div>
                             ))}
                           </div>

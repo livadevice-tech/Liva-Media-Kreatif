@@ -98,7 +98,7 @@ app.post("/api/auth/login", asyncHandler(async (req, res) => {
       session = { role: "master", subjectId: "master", expiresAt: 0 };
     } else {
       const admin = await queryOne(
-        `SELECT id, password_hash, plain_password FROM admin_accounts WHERE LOWER(username) = LOWER(?) LIMIT 1`,
+        `SELECT id, password_hash, plain_password, role, editable_tabs FROM admin_accounts WHERE LOWER(username) = LOWER(?) LIMIT 1`,
         [username],
       );
       if (
@@ -113,16 +113,34 @@ app.post("/api/auth/login", asyncHandler(async (req, res) => {
             await execute(`UPDATE admin_accounts SET plain_password = ? WHERE id = ?`, [password, admin.id]);
           } catch (e) {}
         }
-        const tabs = await queryMany(
-          `SELECT tab_name FROM admin_access_tabs WHERE admin_id = ?`,
-          [admin.id],
-        );
-        session = {
-          role: "admin",
-          subjectId: admin.id,
-          expiresAt: 0,
-          accessTabs: tabs.map((tab: any) => tab.tab_name),
-        };
+        if (admin.role === "master") {
+          session = {
+            role: "master",
+            subjectId: admin.id,
+            expiresAt: 0,
+          };
+        } else {
+          const tabs = await queryMany(
+            `SELECT tab_name FROM admin_access_tabs WHERE admin_id = ?`,
+            [admin.id],
+          );
+          let editableTabs: string[] = [];
+          if (admin.editable_tabs) {
+            try {
+              const parsed = JSON.parse(admin.editable_tabs);
+              if (Array.isArray(parsed)) {
+                editableTabs = parsed.map((t: any) => String(t));
+              }
+            } catch {}
+          }
+          session = {
+            role: "admin",
+            subjectId: admin.id,
+            expiresAt: 0,
+            accessTabs: tabs.map((tab: any) => tab.tab_name),
+            editableTabs,
+          };
+        }
       }
     }
   } else if (role === "host") {
@@ -1485,6 +1503,23 @@ async function runMigrations() {
         console.log(`✅ Migration: kolom ${col} sudah ada di attendance_logs.`);
       } else {
         console.warn(`Migration ${col} warning:`, e?.message);
+      }
+    }
+  }
+  // Role & editable_tabs columns on admin_accounts
+  const adminRoleCols: Array<{ col: string; def: string }> = [
+    { col: "role", def: "VARCHAR(50) DEFAULT 'admin'" },
+    { col: "editable_tabs", def: "LONGTEXT NULL" },
+  ];
+  for (const { col, def } of adminRoleCols) {
+    try {
+      await execute(`ALTER TABLE admin_accounts ADD COLUMN ${col} ${def}`, []);
+      console.log(`✅ Migration: kolom ${col} ditambahkan ke admin_accounts.`);
+    } catch (e: any) {
+      if (e?.code === "ER_DUP_FIELDNAME") {
+        console.log(`✅ Migration: kolom ${col} sudah ada di admin_accounts.`);
+      } else {
+        console.warn(`Migration admin_accounts.${col} warning:`, e?.message);
       }
     }
   }

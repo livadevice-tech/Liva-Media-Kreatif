@@ -114,8 +114,11 @@ interface AdminAccountRow {
   username: string;
   password_hash?: string | null;
   plain_password?: string | null;
+  role?: string | null;
+  editable_tabs?: string | null;
   created_at?: string;
   accessTabs?: string[];
+  editableTabs?: string[];
   password?: string;
   hasPassword?: boolean;
 }
@@ -394,14 +397,26 @@ export function registerClientRoutes(app: Express) {
 
 
   app.get("/api/admin-accounts", asyncHandler(async (req: Request, res: Response) => {
-    const admins = await queryMany<AdminAccountRow>(`SELECT id, name, username, password_hash, plain_password, created_at FROM admin_accounts`);
+    const admins = await queryMany<AdminAccountRow>(`SELECT id, name, username, password_hash, plain_password, role, editable_tabs, created_at FROM admin_accounts`);
     for (const admin of admins) {
       const tabs = await queryMany<AdminAccessTabRow>(`SELECT tab_name FROM admin_access_tabs WHERE admin_id = ?`, [admin.id]);
+      admin.role = admin.role === "master" ? "master" : "admin";
       admin.accessTabs = tabs.map((t) => t.tab_name);
+      let parsedEditable: string[] = [];
+      if (admin.editable_tabs) {
+        try {
+          const parsed = JSON.parse(admin.editable_tabs);
+          if (Array.isArray(parsed)) {
+            parsedEditable = parsed.map((t) => String(t));
+          }
+        } catch {}
+      }
+      admin.editableTabs = parsedEditable;
       admin.password = admin.plain_password || "";
       admin.hasPassword = Boolean(admin.password_hash || admin.plain_password);
       delete admin.plain_password;
       delete admin.password_hash;
+      delete admin.editable_tabs;
     }
     res.json(admins);
   }));
@@ -409,12 +424,22 @@ export function registerClientRoutes(app: Express) {
   app.post("/api/admin-accounts", asyncHandler(async (req: Request, res: Response) => {
     const a = req.body;
     const id = a.id || genId("admin");
+    const role = a.role === "master" ? "master" : "admin";
+    const accessTabs: string[] = Array.isArray(a.accessTabs) ? a.accessTabs.map((t: any) => String(t)) : [];
+    const editableTabs: string[] =
+      role === "master"
+        ? []
+        : Array.isArray(a.editableTabs)
+          ? a.editableTabs.map((t: any) => String(t)).filter((t: string) => accessTabs.includes(t))
+          : [];
     const plainPassword = String(a.password || a.plainPassword || "").trim();
     const passwordHash = plainPassword ? hashPasswordForStorage(plainPassword) : (a.passwordHash || "");
-    await execute(`INSERT INTO admin_accounts (id, name, username, password_hash, plain_password) VALUES (?,?,?,?,?)`,
-      [id, a.name, a.username, passwordHash, plainPassword || null]);
-    if (Array.isArray(a.accessTabs)) {
-      for (const tab of a.accessTabs) {
+    await execute(
+      `INSERT INTO admin_accounts (id, name, username, password_hash, plain_password, role, editable_tabs) VALUES (?,?,?,?,?,?,?)`,
+      [id, a.name, a.username, passwordHash, plainPassword || null, role, JSON.stringify(editableTabs)],
+    );
+    if (role !== "master" && accessTabs.length > 0) {
+      for (const tab of accessTabs) {
         await execute(`INSERT INTO admin_access_tabs (admin_id, tab_name) VALUES (?,?)`, [id, tab]);
       }
     }
@@ -423,21 +448,31 @@ export function registerClientRoutes(app: Express) {
 
   app.put("/api/admin-accounts/:id", asyncHandler(async (req: Request, res: Response) => {
     const a = req.body;
+    const role = a.role === "master" ? "master" : "admin";
+    const accessTabs: string[] = Array.isArray(a.accessTabs) ? a.accessTabs.map((t: any) => String(t)) : [];
+    const editableTabs: string[] =
+      role === "master"
+        ? []
+        : Array.isArray(a.editableTabs)
+          ? a.editableTabs.map((t: any) => String(t)).filter((t: string) => accessTabs.includes(t))
+          : [];
     const plainPassword = typeof a.password === "string" ? a.password.trim() : "";
     if (plainPassword) {
       await execute(
-        `UPDATE admin_accounts SET name=?, username=?, password_hash=?, plain_password=? WHERE id=?`,
-        [a.name, a.username, hashPasswordForStorage(plainPassword), plainPassword, req.params.id],
+        `UPDATE admin_accounts SET name=?, username=?, password_hash=?, plain_password=?, role=?, editable_tabs=? WHERE id=?`,
+        [a.name, a.username, hashPasswordForStorage(plainPassword), plainPassword, role, JSON.stringify(editableTabs), req.params.id],
       );
     } else {
       await execute(
-        `UPDATE admin_accounts SET name=?, username=? WHERE id=?`,
-        [a.name, a.username, req.params.id],
+        `UPDATE admin_accounts SET name=?, username=?, role=?, editable_tabs=? WHERE id=?`,
+        [a.name, a.username, role, JSON.stringify(editableTabs), req.params.id],
       );
     }
-    if (Array.isArray(a.accessTabs)) {
+    if (role === "master") {
       await execute(`DELETE FROM admin_access_tabs WHERE admin_id = ?`, [req.params.id]);
-      for (const tab of a.accessTabs) {
+    } else if (Array.isArray(a.accessTabs)) {
+      await execute(`DELETE FROM admin_access_tabs WHERE admin_id = ?`, [req.params.id]);
+      for (const tab of accessTabs) {
         await execute(`INSERT INTO admin_access_tabs (admin_id, tab_name) VALUES (?,?)`, [req.params.id, tab]);
       }
     }
