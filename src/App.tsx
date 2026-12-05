@@ -2319,8 +2319,8 @@ export default function App() {
       engagementRate: randomEngagement,
       avgViewDuration: randomAvgViewDuration,
       orders: randomOrders,
-      proofUrl: proofUrl || hostForm.photo || undefined,
-      proof_url: proofUrl || hostForm.photo || undefined,
+      proofUrl: proofUrl || undefined,
+      proof_url: proofUrl || undefined,
       proofImage: proofImageBase64 || hostForm.photo || undefined,
       proof_image: proofImageBase64 || hostForm.photo || undefined,
     };

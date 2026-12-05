@@ -797,42 +797,54 @@ export function registerOperationsRoutes(app: Express) {
     const hostId = l.hostId || '';
     const hostName = (l.hostName || '').trim();
 
-    // Deteksi duplikasi absensi: host yang sama, hari/tanggal yang sama, shift, brand, dan platform yang sama
+    // Deteksi duplikasi absensi: host yang sama, hari/tanggal yang sama, shift (tanpa beda spasi), brand, dan platform yang sama
+    // Dilakukan di JS agar aman dari perbedaan collation MySQL/MariaDB dan lebih cepat
     if (logDate && shiftHours && brandHandled && platform && (hostId || hostName)) {
-      const existing = await queryOne<AttendanceLogRow>(`
-        SELECT id, check_in_time, shift_hours, brand_handled, platform
-        FROM attendance_logs
-        WHERE (
-          (host_id = ? AND host_id != '') 
-          OR (host_name IS NOT NULL AND LOWER(TRIM(host_name)) = LOWER(?))
-        )
-        AND date = ?
-        AND REPLACE(LOWER(TRIM(COALESCE(shift_hours, ''))), ' ', '') = REPLACE(LOWER(?), ' ', '')
-        AND LOWER(TRIM(COALESCE(brand_handled, ''))) = LOWER(?)
-        AND LOWER(TRIM(COALESCE(platform, ''))) = LOWER(?)
-        LIMIT 1
-      `, [
-        hostId,
-        hostName || hostId,
-        logDate,
-        shiftHours,
-        brandHandled,
-        platform
-      ]);
+      const normalizeShift = (v?: string | null) =>
+        String(v || "").toLowerCase().replace(/\s+/g, "").replace(/[–—]/g, "-");
+      const normalizeText = (v?: string | null) => String(v || "").trim().toLowerCase();
+
+      const sameDayLogs = await queryMany<AttendanceLogRow>(
+        `SELECT id, check_in_time, shift_hours, brand_handled, platform
+         FROM attendance_logs
+         WHERE (
+           (host_id = ? AND host_id != '')
+           OR (host_name IS NOT NULL AND LOWER(TRIM(host_name)) = LOWER(?))
+         )
+         AND date = ?`,
+        [hostId, hostName || hostId, logDate],
+      );
+
+      const targetShiftNorm = normalizeShift(shiftHours);
+      const targetBrandNorm = normalizeText(brandHandled);
+      const targetPlatformNorm = normalizeText(platform);
+
+      const existing = sameDayLogs.find(
+        (row) =>
+          normalizeShift(row.shift_hours) === targetShiftNorm &&
+          normalizeText(row.brand_handled) === targetBrandNorm &&
+          normalizeText(row.platform) === targetPlatformNorm,
+      );
 
       if (existing) {
         return res.status(409).json({
           error: `Anda sudah absen untuk shift ${shiftHours}, brand ${brandHandled}, platform ${platform} pada tanggal ini. Data kehadiran sudah tercatat.`,
           alreadyCheckedIn: true,
-          id: existing.id
+          id: existing.id,
         });
       }
     }
 
     const id = l.id || genId("log");
 
-    let proofUrl = l.proofUrl || l.proof_url || null;
-    let proofImage =
+    const rawProofUrl = l.proofUrl || l.proof_url || null;
+    let proofUrl: string | null =
+      typeof rawProofUrl === "string" &&
+      !rawProofUrl.startsWith("data:") &&
+      rawProofUrl.length <= 500
+        ? rawProofUrl
+        : null;
+    let proofImage: string | null =
       typeof (l.proofImage || l.proof_image) === "string" &&
       String(l.proofImage || l.proof_image).startsWith("data:image/")
         ? (l.proofImage || l.proof_image)
@@ -850,7 +862,7 @@ export function registerOperationsRoutes(app: Express) {
       } catch (e) {
         console.warn("Gagal menyimpan base64 foto ke disk:", e);
       }
-    } else if (proofUrl && typeof proofUrl === "string" && proofUrl.startsWith("/uploads/")) {
+    } else if (proofUrl && proofUrl.startsWith("/uploads/")) {
       // Fallback: jika hanya proofUrl disk yang dikirim, baca file disk dan simpan ke MySQL agar tahan redeploy
       try {
         const diskPath = path.join(process.cwd(), proofUrl.replace(/^\//, ""));
@@ -865,7 +877,7 @@ export function registerOperationsRoutes(app: Express) {
       }
     }
 
-    await execute(`
+    const insertSql = `
       INSERT INTO attendance_logs (
         id, host_id, host_name, employee_id, date, shift_hours,
         platform, brand_handled, live_duration, session_count, status,
@@ -874,9 +886,10 @@ export function registerOperationsRoutes(app: Express) {
         is_duplicate, flagged_as_fraud, fraud_reason, overtime_hours, is_backup_shift,
         proof_url, proof_image
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, [
+    `;
+    const buildInsertParams = (imgVal: string | null) => [
       id, l.hostId, l.hostName || null, l.employeeId || null,
-      l.date, l.shiftHours || null, l.platform || null, l.brandHandled || null,
+      logDate || l.date, l.shiftHours || null, l.platform || null, l.brandHandled || null,
       l.liveDuration || 0, l.sessionCount || 0, l.status || "Present",
       l.checkInTime || null, l.revenueGenerated || 0,
       l.conversionRate || 0, l.engagementRate || 0,
@@ -885,8 +898,25 @@ export function registerOperationsRoutes(app: Express) {
       l.isDuplicate ? 1 : 0, l.flaggedAsFraud ? 1 : 0,
       l.fraudReason || null, l.overtimeHours || 0, l.isBackupShift ? 1 : 0,
       proofUrl || null,
-      proofImage || null,
-    ]);
+      imgVal,
+    ];
+
+    try {
+      await execute(insertSql, buildInsertParams(proofImage));
+    } catch (insertErr: any) {
+      console.error("POST /api/logs insert error:", insertErr?.code, insertErr?.sqlMessage || insertErr?.message);
+      if (
+        proofImage &&
+        (insertErr?.code === "ER_DATA_TOO_LONG" ||
+          insertErr?.code === "ER_NET_PACKET_TOO_LARGE" ||
+          insertErr?.code === "WARN_DATA_TRUNCATED")
+      ) {
+        // Fallback: simpan absen tanpa proof_image jika ukuran melebihi batas paket MySQL
+        await execute(insertSql, buildInsertParams(null));
+      } else {
+        throw insertErr;
+      }
+    }
 
     res.status(201).json({ id });
   }));
