@@ -155,7 +155,6 @@ export const SIDEBAR_NAVIGATION_GROUPS: SidebarCategoryGroup[] = [
         categoryKey: "cat-hr",
         categoryLabel: "Human Resources",
         icon: Activity,
-        isPlaceholder: true,
       },
       {
         tabId: "credentials",

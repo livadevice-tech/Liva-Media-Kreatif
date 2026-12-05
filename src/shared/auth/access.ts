@@ -38,7 +38,7 @@ export const MODULE_TAB_REQUIREMENTS = {
     "shift_config",
     "task_management",
   ],
-  logs: ["dashboard_utama", "finance_dashboard", "absensi", "rekap_gaji", "database"],
+  logs: ["dashboard_utama", "finance_dashboard", "absensi", "rekap_gaji", "database", "evaluasi_sp"],
   schedules: ["dashboard_utama", "absensi", "rekap_gaji", "database", "live_operations", "studio_management"],
   alerts: ["dashboard_utama", "copilot"],
   clientBrands: [

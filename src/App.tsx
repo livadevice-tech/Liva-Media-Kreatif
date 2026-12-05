@@ -164,6 +164,7 @@ import { WorkspaceBreadcrumb } from "./components/admin/WorkspaceBreadcrumb";
 import { CheckoutConfigModal } from "./components/admin/CheckoutConfigModal";
 import { CheckoutDetailModal } from "./components/admin/CheckoutDetailModal";
 import { EditAttendanceLogModal } from "./components/admin/EditAttendanceLogModal";
+import { HostMonitoringPanel } from "./components/admin/HostMonitoringPanel";
 import {
   CHECKOUT_CONFIG_SETTING_KEY,
   DEFAULT_CHECKOUT_FORM_CONFIG,
@@ -13424,11 +13425,6 @@ export default function App() {
                   config={checkoutFormConfig}
                   onSaveConfig={handleSaveCheckoutConfig}
                 />
-                <CheckoutDetailModal
-                  log={checkoutDetailLog}
-                  config={checkoutFormConfig}
-                  onClose={() => setCheckoutDetailLog(null)}
-                />
                 {canEditAttendanceLogs && (
                   <EditAttendanceLogModal
                     log={editingAttendanceLog}
@@ -14627,6 +14623,28 @@ export default function App() {
                     </Suspense>
                   </div>
                 )}
+                {/* ==================== MONITORING HOST (PERFORMANCE & KEDISIPLINAN) ==================== */}
+                {operatorTab === "evaluasi_sp" && (
+                  <HostMonitoringPanel
+                    logs={deduplicatedLogs}
+                    hosts={hosts}
+                    brands={
+                      clientBrands.length > 0
+                        ? clientBrands.filter((b) => b.isActive !== false).map((b) => b.name)
+                        : brands
+                    }
+                    checkoutConfig={checkoutFormConfig}
+                    onOpenCheckoutDetail={(log) => setCheckoutDetailLog(log)}
+                    onOpenAttendancePhoto={(log) => handleOpenPhotoModal(log)}
+                  />
+                )}
+
+                <CheckoutDetailModal
+                  log={checkoutDetailLog}
+                  config={checkoutFormConfig}
+                  onClose={() => setCheckoutDetailLog(null)}
+                />
+
                 {/* ==================== PLACEHOLDER PAGES FOR NEW MODULES ==================== */}
                 {PLACEHOLDER_SIDEBAR_ITEMS.map((placeholderItem) =>
                   operatorTab === placeholderItem.tabId ? (
