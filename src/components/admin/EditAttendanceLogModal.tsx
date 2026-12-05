@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Check, Loader2, Pencil, ShieldCheck } from "lucide-react";
-import type { AttendanceLog, Host } from "../../types";
+import type { AttendanceLog, HostEmployee } from "../../types";
 import type { CheckoutFormConfig } from "../../shared/utils/checkoutConfig";
 
 interface EditAttendanceLogModalProps {
   log: AttendanceLog | null;
-  hosts: Host[];
+  hosts: HostEmployee[];
   brands: string[];
   platforms: string[];
   shifts: string[];
