@@ -16,6 +16,7 @@ import {
   type CheckoutFieldConfig,
   type CheckoutFieldType,
   type CheckoutFormConfig,
+  type CheckoutPlatformScope,
   DEFAULT_CHECKOUT_FIELDS,
 } from "../../shared/utils/checkoutConfig";
 
@@ -35,12 +36,19 @@ const FIELD_TYPE_LABELS: Record<CheckoutFieldType, string> = {
   photo: "Upload Foto / Screenshot",
 };
 
+const PLATFORM_SCOPE_LABELS: Record<CheckoutPlatformScope, string> = {
+  all: "Semua Platform",
+  shopee: "Khusus Shopee",
+  tiktok: "Khusus TikTok",
+};
+
 interface FieldDraft {
   label: string;
   type: CheckoutFieldType;
   unit: string;
   placeholder: string;
   optionsText: string;
+  platformScope: CheckoutPlatformScope;
   enabled: boolean;
   required: boolean;
 }
@@ -52,13 +60,14 @@ function parseOptionsInput(raw: string): string[] {
     .filter(Boolean);
 }
 
-function createEmptyDraft(): FieldDraft {
+function createEmptyDraft(scope: CheckoutPlatformScope = "all"): FieldDraft {
   return {
     label: "",
     type: "text",
     unit: "",
     placeholder: "",
     optionsText: "",
+    platformScope: scope,
     enabled: true,
     required: false,
   };
@@ -71,6 +80,7 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
   onSaveConfig,
 }) => {
   const [fields, setFields] = useState<CheckoutFieldConfig[]>([]);
+  const [platformView, setPlatformView] = useState<CheckoutPlatformScope>("all");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<FieldDraft>(createEmptyDraft());
   const [newDraft, setNewDraft] = useState<FieldDraft>(createEmptyDraft());
@@ -79,15 +89,35 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setFields(config.fields.map((f) => ({ ...f, options: f.options ? [...f.options] : undefined })));
+      setFields(
+        config.fields.map((f) => ({
+          ...f,
+          platformScope: f.platformScope || "all",
+          options: f.options ? [...f.options] : undefined,
+        })),
+      );
+      setPlatformView("all");
       setEditingId(null);
-      setEditDraft(createEmptyDraft());
-      setNewDraft(createEmptyDraft());
+      setEditDraft(createEmptyDraft("all"));
+      setNewDraft(createEmptyDraft("all"));
       setFormError(null);
     }
   }, [isOpen, config]);
 
   if (!isOpen) return null;
+
+  const handleChangePlatformView = (nextView: CheckoutPlatformScope) => {
+    setPlatformView(nextView);
+    setNewDraft((prev) => ({ ...prev, platformScope: nextView }));
+  };
+
+  const visibleFieldsWithIndex = fields
+    .map((field, index) => ({ field, index }))
+    .filter(({ field }) => {
+      if (platformView === "all") return true;
+      const scope = field.platformScope || "all";
+      return scope === "all" || scope === platformView;
+    });
 
   const handleToggleEnabled = (id: string) => {
     setFields((prev) =>
@@ -123,6 +153,7 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
       unit: field.unit || "",
       placeholder: field.placeholder || "",
       optionsText: (field.options || []).join(", "),
+      platformScope: field.platformScope || "all",
       enabled: field.enabled,
       required: field.required,
     });
@@ -156,6 +187,7 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
                 : editDraft.unit.trim() || (editDraft.type === "currency" ? "Rp" : undefined),
             placeholder: editDraft.placeholder.trim() || undefined,
             options: editDraft.type === "select" ? parsedOptions : undefined,
+            platformScope: editDraft.platformScope,
             enabled: editDraft.enabled,
             required: editDraft.enabled ? editDraft.required : false,
           }
@@ -206,12 +238,13 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
           : newDraft.unit.trim() || (newDraft.type === "currency" ? "Rp" : undefined),
       placeholder: newDraft.placeholder.trim() || `Masukkan ${trimmed.toLowerCase()}...`,
       options: newDraft.type === "select" ? parsedOptions : undefined,
+      platformScope: newDraft.platformScope,
       enabled: true,
       required: newDraft.required,
       builtin: false,
     };
     setFields((prev) => [...prev, created]);
-    setNewDraft(createEmptyDraft());
+    setNewDraft(createEmptyDraft(platformView));
     setFormError(null);
   };
 
@@ -251,6 +284,29 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
     }
   };
 
+  const renderPlatformBadge = (scope?: CheckoutPlatformScope) => {
+    const resolved = scope || "all";
+    if (resolved === "shopee") {
+      return (
+        <span className="text-[9px] font-bold bg-orange-50 text-orange-700 border border-orange-200 px-1.5 py-0.2 rounded">
+          Khusus Shopee
+        </span>
+      );
+    }
+    if (resolved === "tiktok") {
+      return (
+        <span className="text-[9px] font-bold bg-slate-900 text-white border border-slate-800 px-1.5 py-0.2 rounded">
+          Khusus TikTok
+        </span>
+      );
+    }
+    return (
+      <span className="text-[9px] font-semibold bg-slate-100 text-slate-500 border border-slate-200/80 px-1.5 py-0.2 rounded">
+        Semua Platform
+      </span>
+    );
+  };
+
   return createPortal(
     <div
       className="fixed inset-0 z-[9995] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
@@ -271,7 +327,7 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
                 Pengaturan Form Absen Checkout Host
               </h3>
               <p className="text-[11px] text-slate-500">
-                Tambah, ubah, atur urutan, atau hapus field yang diisi oleh Host saat Absen Checkout.
+                Atur field checkout berdasarkan platform (Semua, Shopee Live, atau TikTok Live).
               </p>
             </div>
           </div>
@@ -282,6 +338,60 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* Platform Filter Tabs */}
+        <div className="px-5 py-2.5 border-b border-slate-100 bg-white flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+            {(
+              [
+                { id: "all", label: "Semua Field" },
+                { id: "shopee", label: "Shopee Live" },
+                { id: "tiktok", label: "TikTok Live" },
+              ] as const
+            ).map((tab) => {
+              const active = platformView === tab.id;
+              const count =
+                tab.id === "all"
+                  ? fields.length
+                  : fields.filter((f) => {
+                      const s = f.platformScope || "all";
+                      return s === "all" || s === tab.id;
+                    }).length;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleChangePlatformView(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer ${
+                    active
+                      ? tab.id === "shopee"
+                        ? "bg-orange-500 text-white shadow-xs"
+                        : tab.id === "tiktok"
+                          ? "bg-slate-900 text-white shadow-xs"
+                          : "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                      active ? "bg-white/25 text-current" : "bg-white text-slate-500"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="text-[10px] font-semibold text-slate-400">
+            {platformView === "all"
+              ? "Menampilkan seluruh field"
+              : platformView === "shopee"
+                ? "Pratinjau field yang muncul saat shift Shopee"
+                : "Pratinjau field yang muncul saat shift TikTok"}
+          </span>
         </div>
 
         {/* Body */}
@@ -301,13 +411,13 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
 
           {/* Field List */}
           <div className="space-y-2.5">
-            {fields.length === 0 ? (
+            {visibleFieldsWithIndex.length === 0 ? (
               <div className="p-6 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 text-center text-xs text-slate-500">
-                Belum ada field checkout. Tambahkan field baru di bawah atau klik{" "}
+                Belum ada field checkout untuk tampilan ini. Tambahkan field baru di bawah atau klik{" "}
                 <strong className="text-slate-700">Reset Default</strong>.
               </div>
             ) : (
-              fields.map((field, idx) => {
+              visibleFieldsWithIndex.map(({ field, index: idx }) => {
                 const isEditing = editingId === field.id;
 
                 if (isEditing) {
@@ -362,6 +472,28 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
                           </select>
                         </div>
 
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                            Berlaku di Platform
+                          </label>
+                          <select
+                            value={editDraft.platformScope}
+                            onChange={(e) =>
+                              setEditDraft((prev) => ({
+                                ...prev,
+                                platformScope: e.target.value as CheckoutPlatformScope,
+                              }))
+                            }
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500"
+                          >
+                            {Object.entries(PLATFORM_SCOPE_LABELS).map(([k, label]) => (
+                              <option key={k} value={k}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
                         {editDraft.type !== "photo" && editDraft.type !== "select" && (
                           <div>
                             <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
@@ -379,13 +511,7 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
                           </div>
                         )}
 
-                        <div
-                          className={
-                            editDraft.type === "photo" || editDraft.type === "select"
-                              ? "sm:col-span-2"
-                              : ""
-                          }
-                        >
+                        <div className="sm:col-span-2">
                           <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
                             Placeholder / Petunjuk Pengisian
                           </label>
@@ -506,8 +632,11 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <div className="text-xs font-bold text-slate-800 truncate">
-                          {field.label}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-bold text-slate-800 truncate">
+                            {field.label}
+                          </span>
+                          {renderPlatformBadge(field.platformScope)}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                           <span className="text-[10px] font-semibold text-slate-400">
@@ -588,14 +717,30 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
             <h4 className="text-xs font-black text-indigo-900">
               Tambah Input Custom Checkout
             </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <input
                 type="text"
                 value={newDraft.label}
                 onChange={(e) => setNewDraft((prev) => ({ ...prev, label: e.target.value }))}
-                placeholder="Nama field (cth: Peak Viewers)"
+                placeholder="Nama field (cth: Tambah ke Keranjang)"
                 className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
               />
+              <select
+                value={newDraft.platformScope}
+                onChange={(e) =>
+                  setNewDraft((prev) => ({
+                    ...prev,
+                    platformScope: e.target.value as CheckoutPlatformScope,
+                  }))
+                }
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500"
+              >
+                {Object.entries(PLATFORM_SCOPE_LABELS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
               <select
                 value={newDraft.type}
                 onChange={(e) =>
@@ -687,7 +832,7 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
             onClick={() => {
               setEditingId(null);
               setFormError(null);
-              setFields(DEFAULT_CHECKOUT_FIELDS.map((f) => ({ ...f })));
+              setFields(DEFAULT_CHECKOUT_FIELDS.map((f) => ({ ...f, platformScope: "all" })));
             }}
             className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
           >

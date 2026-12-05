@@ -7,6 +7,8 @@ import {
   validateCheckoutSubmission,
   estimateElapsedHours,
   getAttendanceCheckState,
+  getCheckoutFieldsForPlatform,
+  resolveCheckoutPlatformBucket,
 } from "../src/shared/utils/checkoutConfig";
 import { isRequestAllowed, type AuthSession } from "../server/auth";
 
@@ -136,4 +138,44 @@ test("RBAC allows host checkout & reading checkout config, but restricts saving 
 
   assert.equal(isRequestAllowed(financeOnlyAdmin, "POST", "/settings/liva_checkout_config"), false);
   assert.ok(DEFAULT_CHECKOUT_FORM_CONFIG.fields.length >= 5);
+});
+
+test("platform-scoped checkout fields filter and validate separately for Shopee and TikTok", () => {
+  assert.equal(resolveCheckoutPlatformBucket("Shopee Live"), "shopee");
+  assert.equal(resolveCheckoutPlatformBucket("TikTok Live"), "tiktok");
+  assert.equal(resolveCheckoutPlatformBucket("Instagram"), "other");
+
+  const config = normalizeCheckoutConfig({
+    fields: [
+      { id: "1", key: "gmv", label: "GMV", type: "currency", platformScope: "all", enabled: true, required: true },
+      { id: "2", key: "atc", label: "Tambah ke Keranjang", type: "number", platformScope: "shopee", enabled: true, required: true },
+      { id: "3", key: "gpm", label: "GPM TikTok", type: "currency", platformScope: "tiktok", enabled: true, required: true },
+    ],
+  });
+
+  const shopeeFields = getCheckoutFieldsForPlatform(config, "Shopee Live");
+  assert.deepEqual(shopeeFields.map((f) => f.key), ["gmv", "atc"]);
+
+  const tiktokFields = getCheckoutFieldsForPlatform(config, "TikTok Live");
+  assert.deepEqual(tiktokFields.map((f) => f.key), ["gmv", "gpm"]);
+
+  // Shopee checkout requires `atc` but NOT `gpm`
+  assert.match(
+    validateCheckoutSubmission(config, { gmv: 1000000 }, null, "Shopee Live") || "",
+    /Tambah ke Keranjang/i,
+  );
+  assert.equal(
+    validateCheckoutSubmission(config, { gmv: 1000000, atc: 45 }, null, "Shopee Live"),
+    null,
+  );
+
+  // TikTok checkout requires `gpm` but NOT `atc`
+  assert.match(
+    validateCheckoutSubmission(config, { gmv: 1000000 }, null, "TikTok Live") || "",
+    /GPM TikTok/i,
+  );
+  assert.equal(
+    validateCheckoutSubmission(config, { gmv: 1000000, gpm: 250000 }, null, "TikTok Live"),
+    null,
+  );
 });

@@ -1,4 +1,5 @@
 export type CheckoutFieldType = "currency" | "number" | "text" | "textarea" | "select" | "photo";
+export type CheckoutPlatformScope = "all" | "shopee" | "tiktok";
 
 export interface CheckoutFieldConfig {
   id: string;
@@ -8,6 +9,7 @@ export interface CheckoutFieldConfig {
   placeholder?: string;
   unit?: string;
   options?: string[];
+  platformScope?: CheckoutPlatformScope;
   enabled: boolean;
   required: boolean;
   builtin?: boolean;
@@ -111,6 +113,8 @@ export function normalizeCheckoutConfig(raw: unknown): CheckoutFormConfig {
       const normalizedOptions = Array.isArray(f.options)
         ? f.options.map((opt) => String(opt).trim()).filter(Boolean)
         : undefined;
+      const normalizedScope: CheckoutPlatformScope =
+        f.platformScope === "shopee" || f.platformScope === "tiktok" ? f.platformScope : "all";
       return {
         id: String(f.id || `field_${f.key}_${idx}`),
         key: String(f.key).trim(),
@@ -122,6 +126,7 @@ export function normalizeCheckoutConfig(raw: unknown): CheckoutFormConfig {
           normalizedType === "select" && normalizedOptions && normalizedOptions.length > 0
             ? normalizedOptions
             : undefined,
+        platformScope: normalizedScope,
         enabled: Boolean(f.enabled),
         required: Boolean(f.required),
         builtin: Boolean(f.builtin),
@@ -138,12 +143,38 @@ export function normalizeCheckoutConfig(raw: unknown): CheckoutFormConfig {
   };
 }
 
+export function resolveCheckoutPlatformBucket(
+  platform?: string | null,
+): "shopee" | "tiktok" | "other" {
+  const norm = String(platform || "").toLowerCase();
+  if (norm.includes("shopee")) return "shopee";
+  if (norm.includes("tiktok")) return "tiktok";
+  return "other";
+}
+
+export function getCheckoutFieldsForPlatform(
+  config: CheckoutFormConfig,
+  platform?: string | null,
+  onlyEnabled = true,
+): CheckoutFieldConfig[] {
+  const bucket = resolveCheckoutPlatformBucket(platform);
+  return config.fields.filter((f) => {
+    if (onlyEnabled && !f.enabled) return false;
+    const scope = f.platformScope || "all";
+    if (scope === "all") return true;
+    return scope === bucket;
+  });
+}
+
 export function validateCheckoutSubmission(
   config: CheckoutFormConfig,
   values: Record<string, string | number | string[] | undefined | null>,
   checkoutPhotos?: string | string[] | Record<string, string[]> | null,
+  platform?: string | null,
 ): string | null {
-  const activeFields = config.fields.filter((f) => f.enabled);
+  const activeFields = platform
+    ? getCheckoutFieldsForPlatform(config, platform, true)
+    : config.fields.filter((f) => f.enabled);
   for (const field of activeFields) {
     if (!field.required) continue;
     if (field.type === "photo") {

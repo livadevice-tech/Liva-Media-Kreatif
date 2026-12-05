@@ -2,7 +2,10 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Check, Loader2, Pencil, ShieldCheck } from "lucide-react";
 import type { AttendanceLog, HostEmployee } from "../../types";
-import type { CheckoutFormConfig } from "../../shared/utils/checkoutConfig";
+import {
+  type CheckoutFormConfig,
+  getCheckoutFieldsForPlatform,
+} from "../../shared/utils/checkoutConfig";
 
 interface EditAttendanceLogModalProps {
   log: AttendanceLog | null;
@@ -94,7 +97,11 @@ export const EditAttendanceLogModal: React.FC<EditAttendanceLogModalProps> = ({
   const shiftOptions = Array.from(new Set([shiftHours, ...shifts].filter(Boolean)));
   const studioOptions = Array.from(new Set([studio, ...studios].filter(Boolean)));
 
-  const editableCheckoutFields = checkoutConfig.fields.filter((f) => f.enabled && f.type !== "photo");
+  const editableCheckoutFields = getCheckoutFieldsForPlatform(
+    checkoutConfig,
+    platform || log.platform,
+    true,
+  ).filter((f) => f.type !== "photo");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

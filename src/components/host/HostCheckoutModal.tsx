@@ -15,6 +15,7 @@ import type { AttendanceLog } from "../../types";
 import {
   type CheckoutFormConfig,
   estimateElapsedHours,
+  getCheckoutFieldsForPlatform,
   validateCheckoutSubmission,
 } from "../../shared/utils/checkoutConfig";
 
@@ -55,17 +56,17 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const activeFields = config.fields.filter((f) => f.enabled);
+  const activeFields = getCheckoutFieldsForPlatform(config, log?.platform, true);
 
   useEffect(() => {
     if (!isOpen || !log) return;
     setErrorMsg(null);
 
+    const platformFields = getCheckoutFieldsForPlatform(config, log.platform, true);
     const initial: Record<string, string> = {};
     const initialPhotos: Record<string, string[]> = {};
     const suggestedHours = estimateElapsedHours(log.checkInTime);
-    for (const field of config.fields) {
-      if (!field.enabled) continue;
+    for (const field of platformFields) {
       if (field.type === "photo") {
         const existingPhotoVal = log.checkoutData?.[field.key];
         if (Array.isArray(existingPhotoVal)) {
@@ -88,7 +89,7 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
       }
     }
     // Backward compatibility: if a single legacy checkoutProofUrl exists and first photo field is empty
-    const firstPhotoField = config.fields.find((f) => f.enabled && f.type === "photo");
+    const firstPhotoField = platformFields.find((f) => f.type === "photo");
     if (
       firstPhotoField &&
       (initialPhotos[firstPhotoField.key]?.length || 0) === 0 &&
@@ -195,7 +196,12 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
       }
     }
 
-    const validationError = validateCheckoutSubmission(config, normalizedValues, photosByField);
+    const validationError = validateCheckoutSubmission(
+      config,
+      normalizedValues,
+      photosByField,
+      log.platform,
+    );
     if (validationError) {
       setErrorMsg(validationError);
       return;
