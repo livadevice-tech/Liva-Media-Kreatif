@@ -141,6 +141,16 @@ function mapAttendanceLog(l: AttendanceLogRow) {
     return undefined;
   };
   const hasCheckoutPhoto = Boolean((l as any).has_checkout_photo || l.checkout_proof_url || l.checkout_proof_image);
+  const hasPhoto = Boolean((l as any).has_photo || l.proof_image || l.proof_url);
+  const resolvedProofUrl = hasPhoto
+    ? (l.proof_url && /^https?:\/\//i.test(l.proof_url) ? l.proof_url : `/api/logs/${l.id}/proof`)
+    : undefined;
+  const resolvedCheckoutProofUrl = hasCheckoutPhoto
+    ? (l.checkout_proof_url && /^https?:\/\//i.test(l.checkout_proof_url)
+        ? l.checkout_proof_url
+        : `/api/logs/${l.id}/checkout-proof`)
+    : undefined;
+
   return {
     id: l.id,
     hostId: l.host_id,
@@ -156,8 +166,8 @@ function mapAttendanceLog(l: AttendanceLogRow) {
     checkInTime: l.check_in_time,
     checkOutTime: l.check_out_time || undefined,
     checkoutData: parseCheckoutData(l.checkout_data),
-    checkoutProofUrl: l.checkout_proof_url || (hasCheckoutPhoto ? `/api/logs/${l.id}/checkout-proof` : undefined),
-    checkoutProofImage: l.checkout_proof_image || l.checkout_proof_url || (hasCheckoutPhoto ? `/api/logs/${l.id}/checkout-proof` : undefined),
+    checkoutProofUrl: resolvedCheckoutProofUrl,
+    checkoutProofImage: l.checkout_proof_image || resolvedCheckoutProofUrl,
     hasCheckoutPhoto,
     revenueGenerated: Math.trunc(toNumber(l.revenue_generated)),
     conversionRate: toNumber(l.conversion_rate),
@@ -175,10 +185,10 @@ function mapAttendanceLog(l: AttendanceLogRow) {
     fraudReason: l.fraud_reason,
     overtimeHours: toNumber(l.overtime_hours),
     isBackupShift: !!l.is_backup_shift,
-    proofUrl: (l.proof_url || ((l as any).has_photo || l.proof_image ? `/api/logs/${l.id}/proof` : undefined)),
-    proof_url: (l.proof_url || ((l as any).has_photo || l.proof_image ? `/api/logs/${l.id}/proof` : undefined)),
-    proofImage: l.proof_image || l.proof_url || ((l as any).has_photo ? `/api/logs/${l.id}/proof` : undefined),
-    proof_image: l.proof_image || l.proof_url || ((l as any).has_photo ? `/api/logs/${l.id}/proof` : undefined),
+    proofUrl: resolvedProofUrl,
+    proof_url: resolvedProofUrl,
+    proofImage: l.proof_image || resolvedProofUrl,
+    proof_image: l.proof_image || resolvedProofUrl,
   };
 }
 
@@ -309,7 +319,12 @@ export function registerOperationsRoutes(app: Express) {
   app.post("/api/logs/upload-proof", uploadAttendance.single("photo"), asyncHandler(async (req: Request, res: Response) => {
     if (req.file) {
       const proofUrl = `/uploads/attendance/${req.file.filename}`;
-      return res.json({ success: true, proofUrl });
+      let proofImage: string | undefined;
+      try {
+        const fileBuf = fs.readFileSync(req.file.path);
+        proofImage = `data:${req.file.mimetype || 'image/jpeg'};base64,${fileBuf.toString('base64')}`;
+      } catch (e) {}
+      return res.json({ success: true, proofUrl, proofImage });
     }
 
     if (req.body && req.body.imageBase64) {
@@ -321,7 +336,7 @@ export function registerOperationsRoutes(app: Express) {
       const filename = `att-${Date.now()}-${Math.round(Math.random() * 1E9)}.jpg`;
       fs.writeFileSync(path.join(dir, filename), Buffer.from(base64Data, 'base64'));
       const proofUrl = `/uploads/attendance/${filename}`;
-      return res.json({ success: true, proofUrl });
+      return res.json({ success: true, proofUrl, proofImage: req.body.imageBase64 });
     }
 
     return res.status(400).json({ error: "Foto bukti absensi tidak ditemukan." });
@@ -717,19 +732,36 @@ export function registerOperationsRoutes(app: Express) {
     const id = l.id || genId("log");
 
     let proofUrl = l.proofUrl || l.proof_url || null;
-    let proofImage = l.proofImage || l.proof_image || null;
+    let proofImage =
+      typeof (l.proofImage || l.proof_image) === "string" &&
+      String(l.proofImage || l.proof_image).startsWith("data:image/")
+        ? (l.proofImage || l.proof_image)
+        : null;
 
     // Jika foto berupa Base64, simpan ke file fisik jika bisa, dan TETAP simpan Base64 di MySQL agar tidak hilang
-    if (proofImage && typeof proofImage === 'string' && proofImage.startsWith('data:image/')) {
+    if (proofImage) {
       try {
-        const base64Data = proofImage.replace(/^data:image\/\w+;base64,/, '');
-        const dir = path.join(process.cwd(), 'uploads', 'attendance');
+        const base64Data = proofImage.replace(/^data:image\/\w+;base64,/, "");
+        const dir = path.join(process.cwd(), "uploads", "attendance");
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
         const fname = `att-${Date.now()}-${Math.round(Math.random() * 1e9)}.jpg`;
-        fs.writeFileSync(path.join(dir, fname), Buffer.from(base64Data, 'base64'));
+        fs.writeFileSync(path.join(dir, fname), Buffer.from(base64Data, "base64"));
         proofUrl = `/uploads/attendance/${fname}`;
       } catch (e) {
-        console.warn('Gagal menyimpan base64 foto ke disk:', e);
+        console.warn("Gagal menyimpan base64 foto ke disk:", e);
+      }
+    } else if (proofUrl && typeof proofUrl === "string" && proofUrl.startsWith("/uploads/")) {
+      // Fallback: jika hanya proofUrl disk yang dikirim, baca file disk dan simpan ke MySQL agar tahan redeploy
+      try {
+        const diskPath = path.join(process.cwd(), proofUrl.replace(/^\//, ""));
+        if (fs.existsSync(diskPath)) {
+          const buf = fs.readFileSync(diskPath);
+          const ext = path.extname(diskPath).toLowerCase();
+          const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+          proofImage = `data:${mime};base64,${buf.toString("base64")}`;
+        }
+      } catch (e) {
+        console.warn("Gagal menyalin foto disk ke proof_image MySQL:", e);
       }
     }
 
