@@ -1,5 +1,41 @@
 import type { AttendanceLog, HostEmployee } from "../../types";
+import type { BrandPerformanceLogEntry } from "../types/reporting";
 import { resolveCheckoutPlatformBucket } from "./checkoutConfig";
+
+export interface MatchedAttendancePerformanceRow {
+  log: AttendanceLog;
+  platformBucket: "shopee" | "tiktok" | "other";
+  matchType: "shift_exact" | "time_window" | "daily_prorata" | "unmatched";
+  matchedReportCount: number;
+  sharedHostCount: number;
+  brandGmv: number;
+  brandOrders: number;
+  brandProductsSold: number;
+  brandViews: number;
+  brandDurationHours: number;
+  checkoutGmv: number;
+}
+
+export interface ReportingHostPerformanceSummary {
+  hostId: string;
+  hostName: string;
+  employeeId?: string;
+  totalAttendedSessions: number;
+  matchedSessions: number;
+  unmatchedSessions: number;
+  shopeeSessions: number;
+  tiktokSessions: number;
+  shopeeGmv: number;
+  tiktokGmv: number;
+  totalGmv: number;
+  totalCheckoutGmv: number;
+  totalOrders: number;
+  totalProductsSold: number;
+  totalViews: number;
+  totalDurationHours: number;
+  avgGmvPerSession: number;
+  avgGmvPerHour: number;
+}
 
 export interface HostPerformanceSummary {
   hostId: string;
@@ -228,4 +264,329 @@ export function buildHostDisciplineSummaries(
       };
     })
     .sort((a, b) => b.onTimeRate - a.onTimeRate || b.totalLogs - a.totalLogs);
+}
+
+function normalizeDateYMD(raw?: string | null): string {
+  if (!raw) return "";
+  const str = String(raw).trim();
+  const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+  if (dmyMatch) {
+    return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, "0")}-${dmyMatch[1].padStart(2, "0")}`;
+  }
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, "0");
+    const d = String(parsed.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  return "";
+}
+
+function normalizeKey(raw?: string | null): string {
+  return String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function normalizeShiftCompact(raw?: string | null): string {
+  return String(raw || "").toLowerCase().replace(/\s+/g, "").replace(/[–—]/g, "-");
+}
+
+function parseMinutesFromTimeString(raw?: string | null): number | null {
+  if (!raw) return null;
+  const match = String(raw).match(/(\d{1,2})[:.](\d{2})/);
+  if (!match) return null;
+  const h = parseInt(match[1], 10);
+  const m = parseInt(match[2], 10);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+function parseShiftRangeMinutes(shiftHours?: string | null): { start: number; end: number } | null {
+  if (!shiftHours) return null;
+  const matches = Array.from(String(shiftHours).matchAll(/(\d{1,2})[:.](\d{2})/g));
+  if (matches.length < 2) return null;
+  const start = parseInt(matches[0][1], 10) * 60 + parseInt(matches[0][2], 10);
+  const end = parseInt(matches[1][1], 10) * 60 + parseInt(matches[1][2], 10);
+  return { start, end };
+}
+
+function isTimeWithinShiftRange(
+  minutes: number,
+  range: { start: number; end: number },
+  toleranceMinutes = 45,
+): boolean {
+  const startWithTol = range.start - toleranceMinutes;
+  const endWithTol = range.end + toleranceMinutes;
+  if (range.end >= range.start) {
+    return minutes >= startWithTol && minutes <= endWithTol;
+  }
+  // Overnight shift e.g. 23:30 - 05:30
+  return minutes >= startWithTol || minutes <= endWithTol;
+}
+
+function isLiveReportEntry(row: BrandPerformanceLogEntry): boolean {
+  const rt = String(row.reportType || "live").toLowerCase();
+  return !rt.includes("product") && !rt.includes("engagement");
+}
+
+function extractReportStartMinutes(row: BrandPerformanceLogEntry): number | null {
+  if (row.dateTime) {
+    // Look for time part after space or 'T'
+    const timePart = String(row.dateTime).match(/(?:T|\s)(\d{1,2}[:.]\d{2})/);
+    if (timePart) return parseMinutesFromTimeString(timePart[1]);
+  }
+  return null;
+}
+
+/**
+ * Mencocokkan data Reporting Brand (live) dengan log Absensi Host berdasarkan:
+ * 1) Tanggal + Brand + Platform + Shift persis
+ * 2) Tanggal + Brand + Platform + Jam live (dateTime) masuk rentang jam shift / checkInTime
+ * 3) Fallback Pro-Rata Harian (bila file report brand berupa agregat harian tanpa jam/shift)
+ */
+export function matchReportingBrandWithAttendance(
+  logs: AttendanceLog[],
+  reportingRows: BrandPerformanceLogEntry[],
+  brandIdToNameMap: Record<string, string> = {},
+): MatchedAttendancePerformanceRow[] {
+  // Only attended logs (Present, Late, or has checkInTime) participate in sales attribution
+  const attendedLogs = logs.filter(
+    (l) => l.status === "Present" || l.status === "Late" || Boolean(l.checkInTime),
+  );
+
+  // Filter live reporting rows & index by (date|brand|platformBucket)
+  const liveRows = reportingRows.filter(isLiveReportEntry);
+  const reportsByDayKey = new Map<string, BrandPerformanceLogEntry[]>();
+
+  for (const row of liveRows) {
+    const dateYmd = normalizeDateYMD(row.date || row.dateTime);
+    if (!dateYmd) continue;
+    const resolvedBrand = normalizeKey(row.brandName || brandIdToNameMap[row.brandId] || row.brandId);
+    if (!resolvedBrand) continue;
+    const platBucket = resolveCheckoutPlatformBucket(row.platform);
+    const dayKey = `${dateYmd}|${resolvedBrand}|${platBucket}`;
+    const list = reportsByDayKey.get(dayKey) || [];
+    list.push(row);
+    reportsByDayKey.set(dayKey, list);
+  }
+
+  // Group attended logs by the same (date|brand|platformBucket)
+  const logsByDayKey = new Map<string, AttendanceLog[]>();
+  for (const log of attendedLogs) {
+    const dateYmd = normalizeDateYMD(log.date);
+    const brandNorm = normalizeKey(log.brandHandled);
+    const platBucket = resolveCheckoutPlatformBucket(log.platform);
+    const dayKey = `${dateYmd}|${brandNorm}|${platBucket}`;
+    const list = logsByDayKey.get(dayKey) || [];
+    list.push(log);
+    logsByDayKey.set(dayKey, list);
+  }
+
+  const results: MatchedAttendancePerformanceRow[] = [];
+
+  for (const [dayKey, dayLogs] of logsByDayKey.entries()) {
+    const dayReports = reportsByDayKey.get(dayKey) || [];
+
+    if (dayReports.length === 0) {
+      for (const log of dayLogs) {
+        results.push({
+          log,
+          platformBucket: resolveCheckoutPlatformBucket(log.platform),
+          matchType: "unmatched",
+          matchedReportCount: 0,
+          sharedHostCount: 1,
+          brandGmv: 0,
+          brandOrders: 0,
+          brandProductsSold: 0,
+          brandViews: 0,
+          brandDurationHours: 0,
+          checkoutGmv: extractCheckoutGmv(log),
+        });
+      }
+      continue;
+    }
+
+    // Track per-log matched reports and track how many logs claim each report (for co-host splitting)
+    const reportClaimants = new Map<string, { logIds: string[]; matchType: "shift_exact" | "time_window" }>();
+    const unclaimedReports: BrandPerformanceLogEntry[] = [];
+
+    for (const rep of dayReports) {
+      const repShiftNorm = normalizeShiftCompact(rep.shift);
+      const repStartMin = extractReportStartMinutes(rep);
+      const exactClaimants: string[] = [];
+      const windowClaimants: string[] = [];
+
+      for (const log of dayLogs) {
+        const logShiftNorm = normalizeShiftCompact(log.shiftHours);
+        if (repShiftNorm && logShiftNorm && repShiftNorm === logShiftNorm) {
+          exactClaimants.push(log.id);
+          continue;
+        }
+        if (repStartMin !== null) {
+          const range = parseShiftRangeMinutes(log.shiftHours);
+          if (range && isTimeWithinShiftRange(repStartMin, range, 45)) {
+            windowClaimants.push(log.id);
+            continue;
+          }
+          const checkInMin = parseMinutesFromTimeString(log.checkInTime);
+          if (checkInMin !== null && Math.abs(repStartMin - checkInMin) <= 90) {
+            windowClaimants.push(log.id);
+          }
+        }
+      }
+
+      if (exactClaimants.length > 0) {
+        reportClaimants.set(rep.id, { logIds: exactClaimants, matchType: "shift_exact" });
+      } else if (windowClaimants.length > 0) {
+        reportClaimants.set(rep.id, { logIds: windowClaimants, matchType: "time_window" });
+      } else {
+        unclaimedReports.push(rep);
+      }
+    }
+
+    // Aggregate metrics for each log in this dayKey
+    const reportById = new Map(dayReports.map((r) => [r.id, r] as const));
+
+    for (const log of dayLogs) {
+      let brandGmv = 0;
+      let brandOrders = 0;
+      let brandProductsSold = 0;
+      let brandViews = 0;
+      let brandDurationHours = 0;
+      let matchedReportCount = 0;
+      let maxSharedHostCount = 1;
+      let resolvedMatchType: MatchedAttendancePerformanceRow["matchType"] = "unmatched";
+
+      // 1. Add directly matched reports (split evenly if co-hosts share exact same shift)
+      for (const [repId, claim] of reportClaimants.entries()) {
+        if (!claim.logIds.includes(log.id)) continue;
+        const rep = reportById.get(repId);
+        if (!rep) continue;
+        const divisor = Math.max(1, claim.logIds.length);
+        brandGmv += (Number(rep.gmv) || 0) / divisor;
+        brandOrders += (Number(rep.orders) || 0) / divisor;
+        brandProductsSold += (Number(rep.products_sold) || 0) / divisor;
+        brandViews += (Number(rep.views ?? rep.penonton ?? rep.impressions) || 0) / divisor;
+        brandDurationHours += ((Number(rep.duration) || 0) / 60) / divisor;
+        matchedReportCount += 1;
+        maxSharedHostCount = Math.max(maxSharedHostCount, divisor);
+        if (resolvedMatchType !== "shift_exact") {
+          resolvedMatchType = claim.matchType;
+        }
+      }
+
+      // 2. Distribute unclaimed daily reports pro-rata across logs on the same day+brand+platform
+      if (unclaimedReports.length > 0) {
+        const divisor = Math.max(1, dayLogs.length);
+        for (const rep of unclaimedReports) {
+          brandGmv += (Number(rep.gmv) || 0) / divisor;
+          brandOrders += (Number(rep.orders) || 0) / divisor;
+          brandProductsSold += (Number(rep.products_sold) || 0) / divisor;
+          brandViews += (Number(rep.views ?? rep.penonton ?? rep.impressions) || 0) / divisor;
+          brandDurationHours += ((Number(rep.duration) || 0) / 60) / divisor;
+          matchedReportCount += 1;
+        }
+        maxSharedHostCount = Math.max(maxSharedHostCount, divisor);
+        if (resolvedMatchType === "unmatched") {
+          resolvedMatchType = "daily_prorata";
+        }
+      }
+
+      results.push({
+        log,
+        platformBucket: resolveCheckoutPlatformBucket(log.platform),
+        matchType: resolvedMatchType,
+        matchedReportCount,
+        sharedHostCount: maxSharedHostCount,
+        brandGmv: Math.round(brandGmv),
+        brandOrders: Math.round(brandOrders * 10) / 10,
+        brandProductsSold: Math.round(brandProductsSold * 10) / 10,
+        brandViews: Math.round(brandViews),
+        brandDurationHours: Math.round(brandDurationHours * 10) / 10,
+        checkoutGmv: extractCheckoutGmv(log),
+      });
+    }
+  }
+
+  return results.sort((a, b) => {
+    const dateCmp = String(b.log.date || "").localeCompare(String(a.log.date || ""));
+    if (dateCmp !== 0) return dateCmp;
+    return b.brandGmv - a.brandGmv;
+  });
+}
+
+export function buildReportingMatchedHostPerformance(
+  matchedRows: MatchedAttendancePerformanceRow[],
+  hosts: HostEmployee[],
+): ReportingHostPerformanceSummary[] {
+  const hostById = new Map<string, HostEmployee>(hosts.map((h) => [h.id, h] as const));
+  const map = new Map<string, ReportingHostPerformanceSummary>();
+
+  for (const row of matchedRows) {
+    const { log } = row;
+    const hostKey = log.hostId || log.hostName || "unknown";
+    const hostMeta = hostById.get(log.hostId);
+    let entry = map.get(hostKey);
+    if (!entry) {
+      entry = {
+        hostId: log.hostId || hostKey,
+        hostName: log.hostName || hostMeta?.name || "Unknown Host",
+        employeeId: log.employeeId || hostMeta?.employeeId,
+        totalAttendedSessions: 0,
+        matchedSessions: 0,
+        unmatchedSessions: 0,
+        shopeeSessions: 0,
+        tiktokSessions: 0,
+        shopeeGmv: 0,
+        tiktokGmv: 0,
+        totalGmv: 0,
+        totalCheckoutGmv: 0,
+        totalOrders: 0,
+        totalProductsSold: 0,
+        totalViews: 0,
+        totalDurationHours: 0,
+        avgGmvPerSession: 0,
+        avgGmvPerHour: 0,
+      };
+      map.set(hostKey, entry);
+    }
+
+    entry.totalAttendedSessions += 1;
+    if (row.matchType !== "unmatched") {
+      entry.matchedSessions += 1;
+    } else {
+      entry.unmatchedSessions += 1;
+    }
+
+    entry.totalGmv += row.brandGmv;
+    entry.totalCheckoutGmv += row.checkoutGmv;
+    entry.totalOrders += row.brandOrders;
+    entry.totalProductsSold += row.brandProductsSold;
+    entry.totalViews += row.brandViews;
+    const dur = row.brandDurationHours > 0 ? row.brandDurationHours : extractCheckoutDuration(log);
+    entry.totalDurationHours += dur;
+
+    if (row.platformBucket === "shopee") {
+      entry.shopeeSessions += 1;
+      entry.shopeeGmv += row.brandGmv;
+    } else if (row.platformBucket === "tiktok") {
+      entry.tiktokSessions += 1;
+      entry.tiktokGmv += row.brandGmv;
+    }
+  }
+
+  return Array.from(map.values())
+    .map((item) => ({
+      ...item,
+      totalOrders: Math.round(item.totalOrders),
+      totalProductsSold: Math.round(item.totalProductsSold),
+      totalDurationHours: Math.round(item.totalDurationHours * 10) / 10,
+      avgGmvPerSession:
+        item.matchedSessions > 0 ? Math.round(item.totalGmv / item.matchedSessions) : 0,
+      avgGmvPerHour:
+        item.totalDurationHours > 0 ? Math.round(item.totalGmv / item.totalDurationHours) : 0,
+    }))
+    .sort((a, b) => b.totalGmv - a.totalGmv || b.totalAttendedSessions - a.totalAttendedSessions);
 }

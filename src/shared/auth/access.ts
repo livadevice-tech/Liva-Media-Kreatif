@@ -51,7 +51,7 @@ export const MODULE_TAB_REQUIREMENTS = {
   ],
   clientLeads: ["leads"],
   clientReporting: ["reporting_brand"],
-  reportingBrand: ["reporting_brand"],
+  reportingBrand: ["reporting_brand", "evaluasi_sp"],
   invoice: ["invoice", "finance_dashboard"],
   tasks: ["task_management", "dashboard_utama"],
   signatures: ["tools", "dashboard_utama"],

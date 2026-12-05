@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import {
   Activity,
@@ -13,8 +13,13 @@ import {
   Eye,
   ShoppingBag,
   Users,
+  RefreshCw,
+  Database,
+  Loader2,
 } from "lucide-react";
 import type { AttendanceLog, HostEmployee } from "../../types";
+import type { BrandPerformanceLogEntry } from "../../shared/types/reporting";
+import { reportingBrandApi } from "../../api";
 import {
   type CheckoutFormConfig,
   resolveCheckoutPlatformBucket,
@@ -22,16 +27,18 @@ import {
 import {
   buildHostDisciplineSummaries,
   buildHostPerformanceSummaries,
+  buildReportingMatchedHostPerformance,
   extractCheckoutDuration,
   extractCheckoutGmv,
-  extractCheckoutOrdersOrSold,
   isCheckedOutLog,
+  matchReportingBrandWithAttendance,
 } from "../../shared/utils/hostMonitoring";
 
 interface HostMonitoringPanelProps {
   logs: AttendanceLog[];
   hosts: HostEmployee[];
   brands: string[];
+  clientBrands?: Array<{ id: string; name: string }>;
   checkoutConfig: CheckoutFormConfig;
   onOpenCheckoutDetail: (log: AttendanceLog) => void;
   onOpenAttendancePhoto: (log: AttendanceLog) => void;
@@ -59,10 +66,12 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
   logs,
   hosts,
   brands,
+  clientBrands = [],
   onOpenCheckoutDetail,
   onOpenAttendancePhoto,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<"performance" | "discipline">("performance");
+  const [perfSource, setPerfSource] = useState<"reporting_brand" | "checkout">("reporting_brand");
   const [platformFilter, setPlatformFilter] = useState<"all" | "shopee" | "tiktok">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedHostId, setSelectedHostId] = useState("all");
@@ -73,6 +82,43 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
     return getLocalYMD(d);
   });
   const [dateEnd, setDateEnd] = useState(() => getLocalYMD(new Date()));
+
+  const [reportingRows, setReportingRows] = useState<BrandPerformanceLogEntry[]>([]);
+  const [isLoadingReporting, setIsLoadingReporting] = useState(false);
+  const [reportingError, setReportingError] = useState<string | null>(null);
+
+  const loadReportingData = async (signal?: AbortSignal) => {
+    setIsLoadingReporting(true);
+    setReportingError(null);
+    try {
+      const res = await reportingBrandApi.getAll({ signal });
+      if (!signal?.aborted) {
+        setReportingRows(Array.isArray(res?.rows) ? res.rows : []);
+      }
+    } catch (err: any) {
+      if (signal?.aborted || err?.name === "AbortError") return;
+      console.warn("Gagal memuat data Reporting Brand:", err);
+      setReportingError(err?.message || "Gagal memuat data Reporting Brand.");
+    } finally {
+      if (!signal?.aborted) {
+        setIsLoadingReporting(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadReportingData(controller.signal);
+    return () => controller.abort();
+  }, []);
+
+  const brandIdToNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const cb of clientBrands) {
+      if (cb?.id && cb?.name) map[cb.id] = cb.name;
+    }
+    return map;
+  }, [clientBrands]);
 
   const applyQuickRange = (preset: "today" | "7d" | "30d" | "month" | "all") => {
     const now = new Date();
@@ -117,7 +163,26 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
     });
   }, [logs, dateStart, dateEnd, selectedHostId, selectedBrand, searchQuery]);
 
-  // Platform-filtered checkout logs for Performance tab
+  // Platform-filtered logs for Reporting Brand matching
+  const platformFilteredAttendedLogs = useMemo(() => {
+    return filteredBaseLogs.filter((log) => {
+      if (platformFilter === "all") return true;
+      return resolveCheckoutPlatformBucket(log.platform) === platformFilter;
+    });
+  }, [filteredBaseLogs, platformFilter]);
+
+  // Match Reporting Brand rows with Attendance logs
+  const reportingMatchedRows = useMemo(
+    () => matchReportingBrandWithAttendance(platformFilteredAttendedLogs, reportingRows, brandIdToNameMap),
+    [platformFilteredAttendedLogs, reportingRows, brandIdToNameMap],
+  );
+
+  const reportingPerformanceByHost = useMemo(
+    () => buildReportingMatchedHostPerformance(reportingMatchedRows, hosts),
+    [reportingMatchedRows, hosts],
+  );
+
+  // Platform-filtered checkout logs for Checkout source tab
   const checkoutLogs = useMemo(() => {
     return filteredBaseLogs
       .filter((log) => {
@@ -132,7 +197,7 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
       });
   }, [filteredBaseLogs, platformFilter]);
 
-  const performanceByHost = useMemo(
+  const checkoutPerformanceByHost = useMemo(
     () => buildHostPerformanceSummaries(checkoutLogs, hosts),
     [checkoutLogs, hosts],
   );
@@ -142,14 +207,45 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
     [filteredBaseLogs, hosts],
   );
 
-  // KPI Aggregates: Performance
-  const perfKpi = useMemo(() => {
+  // KPI Aggregates: Reporting Brand Matched Performance
+  const reportingKpi = useMemo(() => {
+    let totalGmv = 0;
+    let shopeeGmv = 0;
+    let tiktokGmv = 0;
+    let totalOrders = 0;
+    let totalProductsSold = 0;
+    let matchedSessions = 0;
+    let totalDuration = 0;
+    for (const row of reportingPerformanceByHost) {
+      totalGmv += row.totalGmv;
+      shopeeGmv += row.shopeeGmv;
+      tiktokGmv += row.tiktokGmv;
+      totalOrders += row.totalOrders;
+      totalProductsSold += row.totalProductsSold;
+      matchedSessions += row.matchedSessions;
+      totalDuration += row.totalDurationHours;
+    }
+    return {
+      totalGmv,
+      shopeeGmv,
+      tiktokGmv,
+      totalOrders,
+      totalProductsSold,
+      matchedSessions,
+      totalAttended: reportingMatchedRows.length,
+      avgGmvPerSession: matchedSessions > 0 ? Math.round(totalGmv / matchedSessions) : 0,
+      avgGmvPerHour: totalDuration > 0 ? Math.round(totalGmv / totalDuration) : 0,
+    };
+  }, [reportingPerformanceByHost, reportingMatchedRows.length]);
+
+  // KPI Aggregates: Checkout Performance
+  const checkoutKpi = useMemo(() => {
     let totalGmv = 0;
     let shopeeGmv = 0;
     let tiktokGmv = 0;
     let totalDuration = 0;
     let totalOrders = 0;
-    for (const row of performanceByHost) {
+    for (const row of checkoutPerformanceByHost) {
       totalGmv += row.totalGmv;
       shopeeGmv += row.shopeeGmv;
       tiktokGmv += row.tiktokGmv;
@@ -165,7 +261,7 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
       totalOrders,
       avgGmvPerHour: totalDuration > 0 ? Math.round(totalGmv / totalDuration) : 0,
     };
-  }, [performanceByHost, checkoutLogs.length]);
+  }, [checkoutPerformanceByHost, checkoutLogs.length]);
 
   // KPI Aggregates: Discipline
   const discKpi = useMemo(() => {
@@ -189,7 +285,23 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
   const handleExportExcel = () => {
     const wb = XLSX.utils.book_new();
 
-    const perfRows = performanceByHost.map((r, i) => ({
+    const reportingPerfRows = reportingPerformanceByHost.map((r, i) => ({
+      No: i + 1,
+      "Nama Host": r.hostName,
+      "ID Host": r.employeeId || "-",
+      "Sesi Hadir": r.totalAttendedSessions,
+      "Sesi Cocok Report": r.matchedSessions,
+      "GMV Shopee (Rp)": r.shopeeGmv,
+      "GMV TikTok (Rp)": r.tiktokGmv,
+      "Total GMV Brand (Rp)": r.totalGmv,
+      "GMV Checkout Host (Rp)": r.totalCheckoutGmv,
+      Pesanan: r.totalOrders,
+      "Produk Terjual": r.totalProductsSold,
+      "Rata-rata GMV / Sesi (Rp)": r.avgGmvPerSession,
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(reportingPerfRows), "Performa Reporting Brand");
+
+    const checkoutPerfRows = checkoutPerformanceByHost.map((r, i) => ({
       No: i + 1,
       "Nama Host": r.hostName,
       "ID Host": r.employeeId || "-",
@@ -203,7 +315,7 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
       "Total GMV (Rp)": r.totalGmv,
       "Rata-rata GMV / Jam (Rp)": r.avgGmvPerHour,
     }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(perfRows), "Performance Host");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(checkoutPerfRows), "Performa Checkout Host");
 
     const discRows = disciplineByHost.map((r, i) => ({
       No: i + 1,
@@ -243,7 +355,7 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                 Monitoring Host
               </h2>
               <p className="text-xs text-slate-500 font-medium">
-                Pantau performa penjualan live (Shopee &amp; TikTok) dari data checkout serta kedisiplinan dari data check-in host.
+                Performa penjualan host dari data Reporting Brand yang dicocokkan dengan absensi, serta data kedisiplinan check-in.
               </p>
             </div>
           </div>
@@ -371,31 +483,74 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
             </div>
 
             {activeSubTab === "performance" && (
-              <div className="inline-flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200">
-                {(
-                  [
-                    { id: "all", label: "Semua Platform" },
-                    { id: "shopee", label: "Shopee Live" },
-                    { id: "tiktok", label: "TikTok Live" },
-                  ] as const
-                ).map((pf) => (
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Sumber Data Switcher */}
+                <div className="inline-flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200">
                   <button
-                    key={pf.id}
                     type="button"
-                    onClick={() => setPlatformFilter(pf.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
-                      platformFilter === pf.id
-                        ? pf.id === "shopee"
-                          ? "bg-orange-500 text-white"
-                          : pf.id === "tiktok"
-                            ? "bg-slate-900 text-white"
-                            : "bg-indigo-600 text-white"
+                    onClick={() => setPerfSource("reporting_brand")}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                      perfSource === "reporting_brand"
+                        ? "bg-indigo-600 text-white"
                         : "text-slate-500 hover:text-slate-800"
                     }`}
                   >
-                    {pf.label}
+                    <Database className="w-3 h-3" />
+                    <span>Reporting Brand</span>
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => setPerfSource("checkout")}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
+                      perfSource === "checkout"
+                        ? "bg-indigo-600 text-white"
+                        : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    <ClipboardList className="w-3 h-3" />
+                    <span>Checkout Host</span>
+                  </button>
+                </div>
+
+                {/* Platform Filter */}
+                <div className="inline-flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200">
+                  {(
+                    [
+                      { id: "all", label: "Semua Platform" },
+                      { id: "shopee", label: "Shopee Live" },
+                      { id: "tiktok", label: "TikTok Live" },
+                    ] as const
+                  ).map((pf) => (
+                    <button
+                      key={pf.id}
+                      type="button"
+                      onClick={() => setPlatformFilter(pf.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
+                        platformFilter === pf.id
+                          ? pf.id === "shopee"
+                            ? "bg-orange-500 text-white"
+                            : pf.id === "tiktok"
+                              ? "bg-slate-900 text-white"
+                              : "bg-indigo-600 text-white"
+                          : "text-slate-500 hover:text-slate-800"
+                      }`}
+                    >
+                      {pf.label}
+                    </button>
+                  ))}
+                </div>
+
+                {perfSource === "reporting_brand" && (
+                  <button
+                    type="button"
+                    onClick={() => loadReportingData()}
+                    disabled={isLoadingReporting}
+                    title="Muat ulang data Reporting Brand"
+                    className="p-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 hover:border-indigo-300 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingReporting ? "animate-spin" : ""}`} />
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -403,34 +558,341 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
       </div>
 
       {/* ==================== TAB 1: DATA PERFORMANCE HOST ==================== */}
-      {activeSubTab === "performance" && (
+      {activeSubTab === "performance" && perfSource === "reporting_brand" && (
         <div className="space-y-5">
-          {/* KPI Cards */}
+          {reportingError && (
+            <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center justify-between gap-2">
+              <span>{reportingError}</span>
+              <button
+                type="button"
+                onClick={() => loadReportingData()}
+                className="px-3 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+              >
+                Coba Lagi
+              </button>
+            </div>
+          )}
+
+          {isLoadingReporting && (
+            <div className="px-4 py-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-700 flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Memuat &amp; mencocokkan data Reporting Brand dengan absensi host...</span>
+            </div>
+          )}
+
+          {/* KPI Cards (Reporting Brand Matched) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <span>Total GMV / Penjualan</span>
+                <span>Total GMV (Reporting Brand)</span>
                 <TrendingUp className="w-4 h-4 text-emerald-500" />
               </div>
               <div className="text-xl font-black text-slate-900 mt-1.5 font-mono">
-                {formatRupiah(perfKpi.totalGmv)}
+                {formatRupiah(reportingKpi.totalGmv)}
               </div>
               <div className="text-[11px] text-slate-500 font-semibold mt-1 flex flex-wrap gap-2">
-                <span className="text-orange-600">Shopee: {formatRupiah(perfKpi.shopeeGmv)}</span>
-                <span className="text-slate-700">TikTok: {formatRupiah(perfKpi.tiktokGmv)}</span>
+                <span className="text-orange-600">Shopee: {formatRupiah(reportingKpi.shopeeGmv)}</span>
+                <span className="text-slate-700">TikTok: {formatRupiah(reportingKpi.tiktokGmv)}</span>
               </div>
             </div>
 
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <span>Sesi Live Tercatat</span>
+                <span>Absensi Tercocokkan</span>
+                <CheckCircle2 className="w-4 h-4 text-indigo-500" />
+              </div>
+              <div className="text-xl font-black text-slate-900 mt-1.5 font-mono">
+                {reportingKpi.matchedSessions} / {reportingKpi.totalAttended} Sesi
+              </div>
+              <div className="text-[11px] text-slate-500 font-semibold mt-1">
+                Sumber: {reportingRows.length.toLocaleString("id-ID")} baris Reporting Brand
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span>Pesanan &amp; Produk Terjual</span>
+                <ShoppingBag className="w-4 h-4 text-purple-500" />
+              </div>
+              <div className="text-xl font-black text-slate-900 mt-1.5 font-mono">
+                {reportingKpi.totalOrders.toLocaleString("id-ID")} <span className="text-xs font-bold text-slate-400">Order</span>
+              </div>
+              <div className="text-[11px] text-slate-500 font-semibold mt-1">
+                Produk terjual: <strong className="text-slate-800">{reportingKpi.totalProductsSold.toLocaleString("id-ID")} pcs</strong>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span>Rata-rata GMV / Sesi</span>
+                <Users className="w-4 h-4 text-blue-500" />
+              </div>
+              <div className="text-xl font-black text-indigo-700 mt-1.5 font-mono">
+                {formatRupiah(reportingKpi.avgGmvPerSession)}
+              </div>
+              <div className="text-[11px] text-slate-500 font-semibold mt-1">
+                Dari {reportingPerformanceByHost.length} host hadir
+              </div>
+            </div>
+          </div>
+
+          {/* Summary Table Per Host (Reporting Brand × Absensi) */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  Rangkuman Performa Penjualan per Host (Reporting Brand × Absensi)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Dicocokkan otomatis berdasarkan Tanggal, Brand, Platform, dan Shift / Jam Live dari Reporting Brand.
+                </p>
+              </div>
+              <span className="text-[11px] font-mono font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
+                {reportingPerformanceByHost.length} Host
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+                    <th className="py-3 px-4">Host</th>
+                    <th className="py-3 px-4 text-right">Shopee Live</th>
+                    <th className="py-3 px-4 text-right">TikTok Live</th>
+                    <th className="py-3 px-4 text-center">Sesi Cocok</th>
+                    <th className="py-3 px-4 text-right">Order / Terjual</th>
+                    <th className="py-3 px-4 text-right">Total GMV Brand</th>
+                    <th className="py-3 px-4 text-right">GMV Checkout Host</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {reportingPerformanceByHost.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
+                        Belum ada data absensi host yang cocok pada periode &amp; filter ini.
+                      </td>
+                    </tr>
+                  ) : (
+                    reportingPerformanceByHost.map((row) => (
+                      <tr key={row.hostId} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-slate-900 whitespace-nowrap">{row.hostName}</div>
+                          {row.employeeId && (
+                            <div className="text-[10px] font-mono text-slate-400">{row.employeeId}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="font-bold text-orange-700 font-mono">
+                            {formatRupiah(row.shopeeGmv)}
+                          </div>
+                          <div className="text-[10px] text-slate-400">{row.shopeeSessions} sesi</div>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="font-bold text-slate-900 font-mono">
+                            {formatRupiah(row.tiktokGmv)}
+                          </div>
+                          <div className="text-[10px] text-slate-400">{row.tiktokSessions} sesi</div>
+                        </td>
+                        <td className="py-3 px-4 text-center whitespace-nowrap">
+                          <span
+                            className={`px-2 py-0.5 rounded-md font-bold text-[11px] font-mono ${
+                              row.matchedSessions > 0
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                : "bg-slate-100 text-slate-500"
+                            }`}
+                          >
+                            {row.matchedSessions}/{row.totalAttendedSessions}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="font-mono font-bold text-slate-800">
+                            {row.totalOrders.toLocaleString("id-ID")} order
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {row.totalProductsSold.toLocaleString("id-ID")} pcs
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
+                          {formatRupiah(row.totalGmv)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono font-semibold text-indigo-600 whitespace-nowrap">
+                          {row.totalCheckoutGmv > 0 ? formatRupiah(row.totalCheckoutGmv) : "-"}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Detail Matching Table: Absensi × Reporting Brand */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  Rincian Pencocokan Absensi × Reporting Brand
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Perbandingan langsung antara data resmi Reporting Brand dan laporan Checkout Host per sesi absen.
+                </p>
+              </div>
+              <span className="text-[11px] font-mono font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-full">
+                {reportingMatchedRows.length} Sesi
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+                    <th className="py-3 px-4">Host &amp; Jadwal</th>
+                    <th className="py-3 px-4">Brand &amp; Platform</th>
+                    <th className="py-3 px-4 text-center">Status Cocok</th>
+                    <th className="py-3 px-4 text-right">GMV Brand</th>
+                    <th className="py-3 px-4 text-right">GMV Checkout</th>
+                    <th className="py-3 px-4 text-right">Order / Views</th>
+                    <th className="py-3 px-4 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {reportingMatchedRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
+                        Belum ada sesi absensi pada rentang tanggal ini.
+                      </td>
+                    </tr>
+                  ) : (
+                    reportingMatchedRows.slice(0, 150).map((row) => {
+                      const { log, platformBucket, matchType } = row;
+                      const hasCheckout = isCheckedOutLog(log);
+                      return (
+                        <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="font-bold text-slate-900 whitespace-nowrap">{log.hostName}</div>
+                            <div className="text-[11px] text-slate-400 whitespace-nowrap">
+                              {formatShortDate(log.date)} • {log.shiftHours || "-"}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 font-bold text-[11px]">
+                                {log.brandHandled || "-"}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                  platformBucket === "tiktok"
+                                    ? "bg-slate-900 text-white border-slate-800"
+                                    : platformBucket === "shopee"
+                                      ? "bg-orange-50 text-orange-700 border-orange-200"
+                                      : "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                }`}
+                              >
+                                {log.platform}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
+                            {matchType === "shift_exact" ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Cocok Shift
+                              </span>
+                            ) : matchType === "time_window" ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                                Cocok Jam Live
+                              </span>
+                            ) : matchType === "daily_prorata" ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                {row.sharedHostCount > 1
+                                  ? `Pro-Rata (1/${row.sharedHostCount} Host)`
+                                  : "Report Harian"}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-400 border border-slate-200">
+                                Belum Ada Report
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
+                            {matchType !== "unmatched" ? formatRupiah(row.brandGmv) : "-"}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-semibold text-indigo-600 whitespace-nowrap">
+                            {row.checkoutGmv > 0 ? formatRupiah(row.checkoutGmv) : "-"}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            {matchType !== "unmatched" ? (
+                              <div className="text-[11px] text-slate-700">
+                                <strong>{row.brandOrders}</strong> order • <strong>{row.brandProductsSold}</strong> pcs
+                                <div className="text-[10px] text-slate-400">
+                                  Views: {row.brandViews.toLocaleString("id-ID")}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-slate-300">-</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            {hasCheckout ? (
+                              <button
+                                type="button"
+                                onClick={() => onOpenCheckoutDetail(log)}
+                                className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              >
+                                <ClipboardList className="w-3.5 h-3.5" />
+                                <span>Checkout</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onOpenAttendancePhoto(log)}
+                                disabled={!(log.proofUrl || log.proof_url || log.proofImage || log.proof_image)}
+                                className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] inline-flex items-center gap-1 disabled:opacity-35 cursor-pointer transition-colors"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Foto</span>
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 1B: DATA PERFORMANCE HOST (CHECKOUT SOURCE) ==================== */}
+      {activeSubTab === "performance" && perfSource === "checkout" && (
+        <div className="space-y-5">
+          {/* KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span>Total GMV (Checkout Host)</span>
+                <TrendingUp className="w-4 h-4 text-emerald-500" />
+              </div>
+              <div className="text-xl font-black text-slate-900 mt-1.5 font-mono">
+                {formatRupiah(checkoutKpi.totalGmv)}
+              </div>
+              <div className="text-[11px] text-slate-500 font-semibold mt-1 flex flex-wrap gap-2">
+                <span className="text-orange-600">Shopee: {formatRupiah(checkoutKpi.shopeeGmv)}</span>
+                <span className="text-slate-700">TikTok: {formatRupiah(checkoutKpi.tiktokGmv)}</span>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span>Sesi Live Checkout</span>
                 <ClipboardList className="w-4 h-4 text-indigo-500" />
               </div>
               <div className="text-xl font-black text-slate-900 mt-1.5 font-mono">
-                {perfKpi.totalSessions} Sesi
+                {checkoutKpi.totalSessions} Sesi
               </div>
               <div className="text-[11px] text-slate-500 font-semibold mt-1">
-                Total durasi live: <strong className="text-slate-800">{perfKpi.totalDuration} jam</strong>
+                Total durasi live: <strong className="text-slate-800">{checkoutKpi.totalDuration} jam</strong>
               </div>
             </div>
 
@@ -440,7 +902,7 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                 <ShoppingBag className="w-4 h-4 text-purple-500" />
               </div>
               <div className="text-xl font-black text-slate-900 mt-1.5 font-mono">
-                {perfKpi.totalOrders.toLocaleString("id-ID")}
+                {checkoutKpi.totalOrders.toLocaleString("id-ID")}
               </div>
               <div className="text-[11px] text-slate-500 font-semibold mt-1">
                 Akumulasi dari laporan checkout host
@@ -453,10 +915,10 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                 <Users className="w-4 h-4 text-blue-500" />
               </div>
               <div className="text-xl font-black text-indigo-700 mt-1.5 font-mono">
-                {formatRupiah(perfKpi.avgGmvPerHour)}
+                {formatRupiah(checkoutKpi.avgGmvPerHour)}
               </div>
               <div className="text-[11px] text-slate-500 font-semibold mt-1">
-                Dari {performanceByHost.length} host aktif checkout
+                Dari {checkoutPerformanceByHost.length} host aktif checkout
               </div>
             </div>
           </div>
@@ -466,14 +928,14 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-black text-slate-900">
-                  Rangkuman Performance per Host (Shopee &amp; TikTok)
+                  Rangkuman Performance per Host (Data Checkout Absen)
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Diurutkan otomatis berdasarkan total GMV tertinggi dari data absen checkout.
+                  Diurutkan otomatis berdasarkan total GMV tertinggi dari inputan checkout host.
                 </p>
               </div>
               <span className="text-[11px] font-mono font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
-                {performanceByHost.length} Host
+                {checkoutPerformanceByHost.length} Host
               </span>
             </div>
 
@@ -491,14 +953,14 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {performanceByHost.length === 0 ? (
+                  {checkoutPerformanceByHost.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
                         Belum ada data checkout live pada periode &amp; filter yang dipilih.
                       </td>
                     </tr>
                   ) : (
-                    performanceByHost.map((row) => (
+                    checkoutPerformanceByHost.map((row) => (
                       <tr key={row.hostId} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3 px-4">
                           <div className="font-bold text-slate-900 whitespace-nowrap">{row.hostName}</div>

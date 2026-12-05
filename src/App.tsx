@@ -14662,6 +14662,7 @@ export default function App() {
                         ? clientBrands.filter((b) => b.isActive !== false).map((b) => b.name)
                         : brands
                     }
+                    clientBrands={clientBrands.map((b) => ({ id: b.id, name: b.name }))}
                     checkoutConfig={checkoutFormConfig}
                     onOpenCheckoutDetail={(log) => setCheckoutDetailLog(log)}
                     onOpenAttendancePhoto={(log) => handleOpenPhotoModal(log)}

@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import {
   buildHostDisciplineSummaries,
   buildHostPerformanceSummaries,
+  buildReportingMatchedHostPerformance,
   extractCheckoutGmv,
+  matchReportingBrandWithAttendance,
   parseNumericMetric,
 } from "../src/shared/utils/hostMonitoring";
-import type { AttendanceLog, HostEmployee } from "../src/types";
+import type { AttendanceLog, BrandPerformanceLogEntry, HostEmployee } from "../src/types";
 
 const sampleHosts: HostEmployee[] = [
   { id: "h1", name: "Riska", employeeId: "LIV00010" } as HostEmployee,
@@ -107,4 +109,228 @@ test("buildHostDisciplineSummaries computes on-time rate, checkout completion, a
   assert.equal(nadya.missingCheckoutCount, 1);
   assert.equal(nadya.onTimeRate, 0);
   assert.equal(nadya.grade, "Perlu Pembinaan");
+});
+
+test("matchReportingBrandWithAttendance matches exact shift, time window (incl. overnight), co-hosts, and daily pro-rata", () => {
+  const brandIdToName: Record<string, string> = {
+    "b-mirael": "Mirael",
+    "b-isago": "Isago",
+    "b-doremi": "Doremi",
+  };
+
+  const logs: AttendanceLog[] = [
+    // 1. Exact shift match (Shopee)
+    {
+      id: "att-1",
+      hostId: "h1",
+      hostName: "Riska",
+      date: "2026-12-05",
+      platform: "Shopee Live",
+      brandHandled: "Mirael",
+      shiftHours: "M2 (11.30 - 17.30)",
+      liveDuration: 6,
+      sessionCount: 1,
+      status: "Present",
+      checkInTime: "11:25:00",
+      checkOutTime: "17:32:00",
+      revenueGenerated: 2000000,
+    } as AttendanceLog,
+    // 2. Time-window match on overnight shift (M4 23.30 - 05.30)
+    {
+      id: "att-2",
+      hostId: "h2",
+      hostName: "Nadya",
+      date: "2026-12-05",
+      platform: "Shopee Live",
+      brandHandled: "Mirael",
+      shiftHours: "M4 (23.30 - 05.30)",
+      liveDuration: 6,
+      sessionCount: 1,
+      status: "Present",
+      checkInTime: "23:20:00",
+      checkOutTime: "05:30:00",
+      revenueGenerated: 900000,
+    } as AttendanceLog,
+    // 3 & 4. Daily pro-rata split between 2 hosts on TikTok Isago (report has no shift/time)
+    {
+      id: "att-3",
+      hostId: "h1",
+      hostName: "Riska",
+      date: "2026-12-05",
+      platform: "TikTok Live",
+      brandHandled: "Isago",
+      shiftHours: "Reg 1 (09.00-15.00)",
+      liveDuration: 6,
+      sessionCount: 1,
+      status: "Present",
+      checkInTime: "08:55:00",
+    } as AttendanceLog,
+    {
+      id: "att-4",
+      hostId: "h2",
+      hostName: "Nadya",
+      date: "2026-12-05",
+      platform: "TikTok Live",
+      brandHandled: "Isago",
+      shiftHours: "Reg 2 (15.00-21.00)",
+      liveDuration: 6,
+      sessionCount: 1,
+      status: "Present",
+      checkInTime: "14:55:00",
+    } as AttendanceLog,
+    // 5. Unmatched attendance (no report for Doremi)
+    {
+      id: "att-5",
+      hostId: "h2",
+      hostName: "Nadya",
+      date: "2026-12-05",
+      platform: "TikTok Live",
+      brandHandled: "Doremi",
+      shiftHours: "D2 (18.00-23.59)",
+      liveDuration: 6,
+      sessionCount: 1,
+      status: "Present",
+      checkInTime: "17:55:00",
+    } as AttendanceLog,
+  ];
+
+  const reportingRows: BrandPerformanceLogEntry[] = [
+    // Exact shift match for att-1 (brand resolved via brandIdToName)
+    {
+      id: "rep-1",
+      brandId: "b-mirael",
+      date: "2026-12-05",
+      platform: "Shopee",
+      reportType: "live",
+      shift: "M2 (11.30-17.30)",
+      gmv: 3000000,
+      orders: 30,
+      views: 5000,
+      duration: 360,
+    } as BrandPerformanceLogEntry,
+    // Overnight time-window match for att-2 (00:15 falls inside 23.30-05.30)
+    {
+      id: "rep-2",
+      brandId: "b-mirael",
+      brandName: "Mirael",
+      date: "2026-12-05",
+      dateTime: "2026-12-05 00:15:00",
+      platform: "Shopee Live",
+      reportType: "live",
+      gmv: 1200000,
+      orders: 12,
+      views: 2100,
+      duration: 300,
+    } as BrandPerformanceLogEntry,
+    // Daily aggregated TikTok report for Isago (splits 50/50 between att-3 & att-4)
+    {
+      id: "rep-3",
+      brandId: "b-isago",
+      brandName: "Isago",
+      date: "2026-12-05",
+      platform: "TikTok",
+      reportType: "tiktok_live",
+      gmv: 4000000,
+      orders: 40,
+      products_sold: 44,
+      views: 8000,
+      duration: 720,
+    } as BrandPerformanceLogEntry,
+    // Product report must be ignored
+    {
+      id: "rep-prod",
+      brandId: "b-mirael",
+      brandName: "Mirael",
+      date: "2026-12-05",
+      platform: "Shopee",
+      reportType: "product",
+      gmv: 9999999,
+      orders: 999,
+    } as BrandPerformanceLogEntry,
+  ];
+
+  const matched = matchReportingBrandWithAttendance(logs, reportingRows, brandIdToName);
+  assert.equal(matched.length, 5);
+
+  const m1 = matched.find((r) => r.log.id === "att-1")!;
+  assert.equal(m1.matchType, "shift_exact");
+  assert.equal(m1.brandGmv, 3000000);
+  assert.equal(m1.brandOrders, 30);
+  assert.equal(m1.brandDurationHours, 6);
+
+  const m2 = matched.find((r) => r.log.id === "att-2")!;
+  assert.equal(m2.matchType, "time_window");
+  assert.equal(m2.brandGmv, 1200000);
+  assert.equal(m2.brandOrders, 12);
+
+  const m3 = matched.find((r) => r.log.id === "att-3")!;
+  const m4 = matched.find((r) => r.log.id === "att-4")!;
+  assert.equal(m3.matchType, "daily_prorata");
+  assert.equal(m4.matchType, "daily_prorata");
+  assert.equal(m3.brandGmv, 2000000);
+  assert.equal(m4.brandGmv, 2000000);
+  assert.equal(m3.sharedHostCount, 2);
+
+  const m5 = matched.find((r) => r.log.id === "att-5")!;
+  assert.equal(m5.matchType, "unmatched");
+  assert.equal(m5.brandGmv, 0);
+
+  const summaries = buildReportingMatchedHostPerformance(matched, sampleHosts);
+  assert.equal(summaries.length, 2);
+  // Riska: 3M Shopee + 2M TikTok = 5M (top)
+  assert.equal(summaries[0].hostName, "Riska");
+  assert.equal(summaries[0].shopeeGmv, 3000000);
+  assert.equal(summaries[0].tiktokGmv, 2000000);
+  assert.equal(summaries[0].totalGmv, 5000000);
+  assert.equal(summaries[0].totalCheckoutGmv, 2000000);
+  assert.equal(summaries[0].matchedSessions, 2);
+  // Nadya: 1.2M Shopee + 2M TikTok = 3.2M, 1 unmatched
+  assert.equal(summaries[1].hostName, "Nadya");
+  assert.equal(summaries[1].totalGmv, 3200000);
+  assert.equal(summaries[1].matchedSessions, 2);
+  assert.equal(summaries[1].unmatchedSessions, 1);
+});
+
+test("matchReportingBrandWithAttendance splits GMV evenly across co-hosts sharing the same shift", () => {
+  const logs: AttendanceLog[] = [
+    {
+      id: "co-1",
+      hostId: "h1",
+      hostName: "Riska",
+      date: "2026-12-06",
+      platform: "Shopee Live",
+      brandHandled: "Mirael",
+      shiftHours: "M1 (05.30 - 11.30)",
+      status: "Present",
+    } as AttendanceLog,
+    {
+      id: "co-2",
+      hostId: "h2",
+      hostName: "Nadya",
+      date: "2026-12-06",
+      platform: "Shopee Live",
+      brandHandled: "Mirael",
+      shiftHours: "M1 (05.30 - 11.30)",
+      status: "Present",
+    } as AttendanceLog,
+  ];
+  const reportingRows: BrandPerformanceLogEntry[] = [
+    {
+      id: "rep-co",
+      brandName: "Mirael",
+      date: "2026-12-06",
+      platform: "Shopee",
+      reportType: "live",
+      shift: "M1 (05.30-11.30)",
+      gmv: 5000000,
+      orders: 50,
+    } as BrandPerformanceLogEntry,
+  ];
+
+  const matched = matchReportingBrandWithAttendance(logs, reportingRows);
+  assert.equal(matched[0].matchType, "shift_exact");
+  assert.equal(matched[1].matchType, "shift_exact");
+  assert.equal(matched[0].sharedHostCount, 2);
+  assert.equal(matched[0].brandGmv, 2500000);
+  assert.equal(matched[1].brandGmv, 2500000);
 });
