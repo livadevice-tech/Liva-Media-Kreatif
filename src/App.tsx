@@ -12801,7 +12801,7 @@ export default function App() {
                                     />
                                   </th>
                                   
-                                  <th className="py-3.5 px-4">Nama Host</th>
+                                  <th className="py-3.5 px-4">Host</th>
                                   <th
                                     className="py-3.5 px-4 cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
                                     onClick={() =>
@@ -12811,7 +12811,7 @@ export default function App() {
                                     }
                                   >
                                     <div className="flex items-center gap-1.5">
-                                      <span>Tanggal Siaran</span>
+                                      <span>Jadwal & Brand</span>
                                       <div className="flex flex-col text-[8px] leading-none opacity-50">
                                         <span
                                           className={`${dbSortDir === "asc" ? "text-indigo-600 opacity-100 font-black" : ""}`}
@@ -12826,19 +12826,15 @@ export default function App() {
                                       </div>
                                     </div>
                                   </th>
-                                  <th className="py-3.5 px-4">Brand Besutan</th>
-                                  <th className="py-3.5 px-4">Platform</th>
-                                  <th className="py-3.5 px-4">Shift & Jam</th>
                                   <th className="py-3.5 px-4">Check-In / Out</th>
                                   <th className="py-3.5 px-4 text-center">Status</th>
-                                  <th className="py-3.5 px-4 text-center">Aksi Cepat</th>
                                   <th className="py-3.5 px-4 text-right">Aksi</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
                                 {filteredLogsList.length === 0 ? (
                                    <tr>
-                                     <td colSpan={10} className="py-16 text-center">
+                                     <td colSpan={6} className="py-16 text-center">
                                        <div className="flex flex-col items-center gap-3">
                                          <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center">
                                            <Search className="w-6 h-6 text-slate-400" />
@@ -12909,7 +12905,7 @@ export default function App() {
                                       </td>
                                       
                                       <td className="py-3 px-4">
-                                        <div className="flex items-center gap-1.5">
+                                        <div className="flex flex-col">
                                           <button
                                             type="button"
                                             onClick={(e) => {
@@ -12919,7 +12915,7 @@ export default function App() {
                                               setTimeout(() => setCopiedSalaryHostId(null), 1500);
                                             }}
                                             title={`Klik untuk salin nama: ${item.hostName}`}
-                                            className={`font-bold text-xs inline-flex items-center gap-1 group cursor-pointer transition-colors ${
+                                            className={`font-bold text-xs inline-flex items-center gap-1 group cursor-pointer transition-colors whitespace-nowrap w-fit ${
                                               copiedSalaryHostId === item.id + "_log_name"
                                                 ? "text-emerald-600"
                                                 : "text-slate-900 hover:text-indigo-600"
@@ -12932,73 +12928,58 @@ export default function App() {
                                               <Copy className="w-2.5 h-2.5 opacity-0 group-hover:opacity-100 text-slate-400 transition-opacity" />
                                             )}
                                           </button>
-                                          {(item.proofImage || item.proof_image || item.proofUrl || item.proof_url) && (
-                                            <button
-                                              type="button"
-                                              onClick={() => handleOpenPhotoModal(item)}
-                                              className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-1.5 py-0.5 rounded-md transition-colors cursor-pointer border-0 shadow-3xs"
-                                              title="Lihat foto kehadiran"
-                                            >
-                                              <Camera className="w-2.5 h-2.5" />
-                                              <span>Foto</span>
-                                            </button>
-                                          )}
+                                          {(() => {
+                                            const logEmpId = item.employeeId || (item as any).employee_id || hosts.find((h) => h.id === item.hostId)?.employeeId;
+                                            if (!logEmpId) return null;
+                                            const isCopied = copiedSalaryHostId === item.id + "_log_empid";
+                                            return (
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  navigator.clipboard.writeText(logEmpId);
+                                                  setCopiedSalaryHostId(item.id + "_log_empid");
+                                                  setTimeout(() => setCopiedSalaryHostId(null), 1500);
+                                                }}
+                                                title={`Salin ID: ${logEmpId}`}
+                                                className="text-[11px] text-slate-400 hover:text-indigo-600 font-mono font-medium mt-0.5 inline-flex items-center gap-1 cursor-pointer transition-colors group w-fit"
+                                              >
+                                                <span>{logEmpId}</span>
+                                                {isCopied ? (
+                                                  <Check className="w-2.5 h-2.5 text-emerald-500" />
+                                                ) : (
+                                                  <Copy className="w-2.5 h-2.5 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                                )}
+                                              </button>
+                                            );
+                                          })()}
                                         </div>
-                                        {(() => {
-                                          const logEmpId = item.employeeId || (item as any).employee_id || hosts.find((h) => h.id === item.hostId)?.employeeId;
-                                          if (!logEmpId) return null;
-                                          const isCopied = copiedSalaryHostId === item.id + "_log_empid";
-                                          return (
-                                            <button
-                                              type="button"
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                navigator.clipboard.writeText(logEmpId);
-                                                setCopiedSalaryHostId(item.id + "_log_empid");
-                                                setTimeout(() => setCopiedSalaryHostId(null), 1500);
-                                              }}
-                                              title={`Salin ID: ${logEmpId}`}
-                                              className="text-[11px] text-slate-400 hover:text-indigo-600 font-mono font-medium mt-0.5 inline-flex items-center gap-1 cursor-pointer transition-colors group"
-                                            >
-                                              <span>ID: {logEmpId}</span>
-                                              {isCopied ? (
-                                                <Check className="w-2.5 h-2.5 text-emerald-500" />
-                                              ) : (
-                                                <Copy className="w-2.5 h-2.5 opacity-0 group-hover:opacity-100 transition-opacity" />
-                                              )}
-                                            </button>
-                                          );
-                                        })()}
                                       </td>
+
                                       <td className="py-3 px-4">
-                                        <div className="font-semibold text-xs text-slate-800">{formatHumanDate(item.date)}</div>
-                                        {item.checkInTime && (
-                                          <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1.5 font-medium">
-                                            <Clock className="w-3 h-3 text-slate-400 shrink-0" />
-                                            <span>{item.checkInTime}</span>
+                                        <div className="flex flex-col gap-1.5">
+                                          <div className="flex items-center gap-1.5 text-xs whitespace-nowrap">
+                                            <span className="font-semibold text-slate-800">{formatHumanDate(item.date)}</span>
+                                            <span className="text-slate-300">•</span>
+                                            <span className="text-[11px] font-medium text-slate-500">
+                                              {item.shiftHours || "-"}
+                                            </span>
                                           </div>
-                                        )}
-                                      </td>
-                                      <td className="py-3 px-4">
-                                        <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold border shadow-3xs ${getBrandStyle(item.brandHandled)}`}>
-                                          {item.brandHandled}
-                                        </span>
-                                      </td>
-                                      <td className="py-3 px-4">
-                                        <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold border shadow-3xs ${
-                                          item.platform?.toLowerCase().includes("tiktok") 
-                                            ? "bg-slate-900 text-white border-slate-800" 
-                                            : item.platform?.toLowerCase().includes("shopee") 
-                                              ? "bg-orange-50 text-orange-700 border-orange-200" 
-                                              : "bg-indigo-50 text-indigo-700 border-indigo-200"
-                                        }`}>
-                                          {item.platform}
-                                        </span>
-                                      </td>
-                                      <td className="py-3 px-4 text-slate-700 text-xs font-medium">
-                                        <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/60 text-slate-700 font-semibold text-[11px]">
-                                          {item.shiftHours || "-"}
-                                        </span>
+                                          <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${getBrandStyle(item.brandHandled)}`}>
+                                              {item.brandHandled}
+                                            </span>
+                                            <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                                              item.platform?.toLowerCase().includes("tiktok")
+                                                ? "bg-slate-900 text-white border-slate-800"
+                                                : item.platform?.toLowerCase().includes("shopee")
+                                                  ? "bg-orange-50 text-orange-700 border-orange-200"
+                                                  : "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                            }`}>
+                                              {item.platform}
+                                            </span>
+                                          </div>
+                                        </div>
                                       </td>
 
                                       <td className="py-3 px-4">
@@ -13008,10 +12989,10 @@ export default function App() {
                                             checkState.isCheckedOut ||
                                             Boolean(item.checkoutData && Object.keys(item.checkoutData).length > 0);
                                           return (
-                                            <div className="flex flex-col gap-1 min-w-[128px]">
-                                              <div className="flex flex-wrap items-center gap-1">
+                                            <div className="flex flex-col gap-1">
+                                              <div className="flex items-center gap-1 whitespace-nowrap">
                                                 <span
-                                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${
                                                     checkState.isCheckedIn
                                                       ? "bg-blue-50 text-blue-700 border-blue-200"
                                                       : "bg-slate-50 text-slate-400 border-slate-200"
@@ -13020,11 +13001,11 @@ export default function App() {
                                                   IN {item.checkInTime ? item.checkInTime.substring(0, 5) : "-"}
                                                 </span>
                                                 {checkState.isCheckedOut ? (
-                                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                                     OUT {item.checkOutTime?.substring(0, 5)}
                                                   </span>
                                                 ) : checkState.isCheckedIn ? (
-                                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                                                     Belum Out
                                                   </span>
                                                 ) : null}
@@ -13033,7 +13014,7 @@ export default function App() {
                                                 <button
                                                   type="button"
                                                   onClick={() => setCheckoutDetailLog(item)}
-                                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50/70 hover:bg-indigo-100 px-2 py-0.5 rounded-md w-fit transition-colors cursor-pointer border-0"
+                                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50/70 hover:bg-indigo-100 px-2 py-0.5 rounded-md w-fit transition-colors cursor-pointer border-0 whitespace-nowrap"
                                                   title="Lihat detail laporan checkout host"
                                                 >
                                                   <ClipboardList className="w-3 h-3 shrink-0" />
@@ -13050,80 +13031,80 @@ export default function App() {
                                       </td>
 
                                       <td className="py-3 px-4 text-center">
-                                        <span
-                                          className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border shadow-3xs ${
-                                            item.status === "Present"
-                                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                              : item.status === "Late"
-                                                ? "bg-amber-50 text-amber-700 border-amber-200"
-                                                : item.status === "Excused"
-                                                  ? "bg-blue-50 text-blue-700 border-blue-200"
-                                                  : "bg-rose-50 text-rose-700 border-rose-200"
-                                          }`}
-                                        >
-                                          {item.status === "Present"
-                                            ? "Hadir"
-                                            : item.status === "Late"
-                                              ? "Terlambat"
-                                              : item.status === "Excused"
-                                                ? "Izin/Sakit"
-                                                : "Alpa"}
-                                        </span>
-                                      </td>
-
-                                      <td className="py-3 px-4 text-center">
-                                        <div
-                                          className="inline-flex items-center bg-slate-50 border border-slate-200/80 rounded-xl p-0.5 shadow-3xs gap-0.5"
-                                          id="fast_status_modifier_buttons_wrapper"
-                                        >
-                                          <button
-                                            id={`btn_mark_present_${item.id}`}
-                                            onClick={() => handleUpdateLogStatus(item.id, "Present")}
-                                            className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                                        <div className="inline-flex items-center gap-2">
+                                          <span
+                                            className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${
                                               item.status === "Present"
-                                                ? "bg-emerald-600 text-white shadow-xs font-bold"
-                                                : "hover:bg-white text-slate-400 hover:text-emerald-600"
+                                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                : item.status === "Late"
+                                                  ? "bg-amber-50 text-amber-700 border-amber-200"
+                                                  : item.status === "Excused"
+                                                    ? "bg-blue-50 text-blue-700 border-blue-200"
+                                                    : "bg-rose-50 text-rose-700 border-rose-200"
                                             }`}
-                                            title="Tandai Hadir"
                                           >
-                                            <CheckCircle2 className="w-3.5 h-3.5" />
-                                          </button>
-                                          <button
-                                            id={`btn_mark_late_${item.id}`}
-                                            onClick={() => handleUpdateLogStatus(item.id, "Late")}
-                                            className={`p-1.5 rounded-lg transition-all cursor-pointer ${
-                                              item.status === "Late"
-                                                ? "bg-amber-500 text-white shadow-xs font-bold"
-                                                : "hover:bg-white text-slate-400 hover:text-amber-600"
-                                            }`}
-                                            title="Tandai Terlambat"
+                                            {item.status === "Present"
+                                              ? "Hadir"
+                                              : item.status === "Late"
+                                                ? "Terlambat"
+                                                : item.status === "Excused"
+                                                  ? "Izin/Sakit"
+                                                  : "Alpa"}
+                                          </span>
+
+                                          <div
+                                            className="inline-flex items-center bg-slate-50 border border-slate-200/80 rounded-xl p-0.5 gap-0.5"
+                                            id="fast_status_modifier_buttons_wrapper"
                                           >
-                                            <Clock className="w-3.5 h-3.5" />
-                                          </button>
-                                          <button
-                                            id={`btn_mark_absent_${item.id}`}
-                                            onClick={() => handleUpdateLogStatus(item.id, "Absent")}
-                                            className={`p-1.5 rounded-lg transition-all cursor-pointer ${
-                                              item.status !== "Present" && item.status !== "Late" && item.status !== "Excused"
-                                                ? "bg-rose-600 text-white shadow-xs font-bold"
-                                                : "hover:bg-white text-slate-400 hover:text-rose-600"
-                                            }`}
-                                            title="Tandai Alpa"
-                                          >
-                                            <XCircle className="w-3.5 h-3.5" />
-                                          </button>
-                                          <button
-                                            id={`btn_mark_excused_${item.id}`}
-                                            onClick={() => handleUpdateLogStatus(item.id, "Excused")}
-                                            className={`p-1.5 rounded-lg transition-all cursor-pointer ${
-                                              item.status === "Excused"
-                                                ? "bg-blue-600 text-white shadow-xs font-bold"
-                                                : "hover:bg-white text-slate-400 hover:text-blue-600"
-                                            }`}
-                                            title="Tandai Izin/Sakit"
-                                          >
-                                            <FileText className="w-3.5 h-3.5" />
-                                          </button>
+                                            <button
+                                              id={`btn_mark_present_${item.id}`}
+                                              onClick={() => handleUpdateLogStatus(item.id, "Present")}
+                                              className={`p-1 rounded-lg transition-all cursor-pointer ${
+                                                item.status === "Present"
+                                                  ? "bg-emerald-600 text-white shadow-xs font-bold"
+                                                  : "hover:bg-white text-slate-400 hover:text-emerald-600"
+                                              }`}
+                                              title="Tandai Hadir"
+                                            >
+                                              <CheckCircle2 className="w-3.5 h-3.5" />
+                                            </button>
+                                            <button
+                                              id={`btn_mark_late_${item.id}`}
+                                              onClick={() => handleUpdateLogStatus(item.id, "Late")}
+                                              className={`p-1 rounded-lg transition-all cursor-pointer ${
+                                                item.status === "Late"
+                                                  ? "bg-amber-500 text-white shadow-xs font-bold"
+                                                  : "hover:bg-white text-slate-400 hover:text-amber-600"
+                                              }`}
+                                              title="Tandai Terlambat"
+                                            >
+                                              <Clock className="w-3.5 h-3.5" />
+                                            </button>
+                                            <button
+                                              id={`btn_mark_absent_${item.id}`}
+                                              onClick={() => handleUpdateLogStatus(item.id, "Absent")}
+                                              className={`p-1 rounded-lg transition-all cursor-pointer ${
+                                                item.status !== "Present" && item.status !== "Late" && item.status !== "Excused"
+                                                  ? "bg-rose-600 text-white shadow-xs font-bold"
+                                                  : "hover:bg-white text-slate-400 hover:text-rose-600"
+                                              }`}
+                                              title="Tandai Alpa"
+                                            >
+                                              <XCircle className="w-3.5 h-3.5" />
+                                            </button>
+                                            <button
+                                              id={`btn_mark_excused_${item.id}`}
+                                              onClick={() => handleUpdateLogStatus(item.id, "Excused")}
+                                              className={`p-1 rounded-lg transition-all cursor-pointer ${
+                                                item.status === "Excused"
+                                                  ? "bg-blue-600 text-white shadow-xs font-bold"
+                                                  : "hover:bg-white text-slate-400 hover:text-blue-600"
+                                              }`}
+                                              title="Tandai Izin/Sakit"
+                                            >
+                                              <FileText className="w-3.5 h-3.5" />
+                                            </button>
+                                          </div>
                                         </div>
                                       </td>
 
