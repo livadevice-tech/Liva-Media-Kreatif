@@ -13057,7 +13057,7 @@ export default function App() {
                                                 >
                                                   <span>IN {item.checkInTime ? item.checkInTime.substring(0, 5) : "-"}</span>
                                                 </button>
-                                                {checkState.isCheckedOut ? (
+                                                {checkState.isCheckedOut || hasCheckoutReport ? (
                                                   <button
                                                     type="button"
                                                     onClick={(e) => {
@@ -13067,7 +13067,11 @@ export default function App() {
                                                     title="Klik untuk melihat data laporan checkout"
                                                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
                                                   >
-                                                    <span>OUT {item.checkOutTime?.substring(0, 5)}</span>
+                                                    <span>
+                                                      {item.checkOutTime
+                                                        ? `OUT ${item.checkOutTime.substring(0, 5)}`
+                                                        : "Sudah Out"}
+                                                    </span>
                                                   </button>
                                                 ) : checkState.isCheckedIn ? (
                                                   <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
@@ -13075,21 +13079,6 @@ export default function App() {
                                                   </span>
                                                 ) : null}
                                               </div>
-                                              {hasCheckoutReport && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => setCheckoutDetailLog(item)}
-                                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50/70 hover:bg-indigo-100 px-2 py-0.5 rounded-md w-fit transition-colors cursor-pointer border-0 whitespace-nowrap"
-                                                  title="Lihat detail laporan checkout host"
-                                                >
-                                                  <ClipboardList className="w-3 h-3 shrink-0" />
-                                                  <span>
-                                                    {item.revenueGenerated
-                                                      ? `GMV Rp ${Number(item.revenueGenerated).toLocaleString("id-ID")}`
-                                                      : "Detail Checkout"}
-                                                  </span>
-                                                </button>
-                                              )}
                                             </div>
                                           );
                                         })()}
@@ -13335,7 +13324,7 @@ export default function App() {
                                     >
                                       IN {item.checkInTime ? item.checkInTime.substring(0, 5) : "-"}
                                     </button>
-                                    {item.checkOutTime ? (
+                                    {item.checkOutTime || (item.checkoutData && Object.keys(item.checkoutData).length > 0) ? (
                                       <button
                                         type="button"
                                         onClick={(e) => {
@@ -13345,7 +13334,7 @@ export default function App() {
                                         title="Klik untuk melihat data laporan checkout"
                                         className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
                                       >
-                                        OUT {item.checkOutTime.substring(0, 5)}
+                                        {item.checkOutTime ? `OUT ${item.checkOutTime.substring(0, 5)}` : "Sudah Out"}
                                       </button>
                                     ) : getAttendanceCheckState(item).isCheckedIn ? (
                                       <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
@@ -13354,21 +13343,6 @@ export default function App() {
                                     ) : null}
                                   </div>
                                   <div className="flex items-center gap-1.5">
-                                    {(item.checkOutTime || (item.checkoutData && Object.keys(item.checkoutData).length > 0)) && (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setCheckoutDetailLog(item);
-                                        }}
-                                        className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[11px] rounded-lg flex items-center gap-1 border-0 transition-colors cursor-pointer"
-                                      >
-                                        <ClipboardList className="w-3 h-3" />
-                                        {item.revenueGenerated
-                                          ? `GMV Rp ${Number(item.revenueGenerated).toLocaleString("id-ID")}`
-                                          : "Detail Checkout"}
-                                      </button>
-                                    )}
                                     {canEditAttendanceLogs && (
                                       <button
                                         type="button"
