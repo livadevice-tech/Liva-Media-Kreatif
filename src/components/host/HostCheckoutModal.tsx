@@ -220,13 +220,21 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
         checkOutTime,
         checkoutData: normalizedValues,
         revenueGenerated:
-          typeof normalizedValues.gmv === "number" ? normalizedValues.gmv : undefined,
+          typeof normalizedValues.gmv === "number"
+            ? normalizedValues.gmv
+            : typeof normalizedValues.tiktok_gmv === "number"
+              ? normalizedValues.tiktok_gmv
+              : undefined,
         liveDuration:
           typeof normalizedValues.liveDuration === "number"
             ? normalizedValues.liveDuration
             : undefined,
         orders:
-          typeof normalizedValues.orders === "number" ? normalizedValues.orders : undefined,
+          typeof normalizedValues.orders === "number"
+            ? normalizedValues.orders
+            : typeof normalizedValues.tiktok_produk_terjual === "number"
+              ? normalizedValues.tiktok_produk_terjual
+              : undefined,
         checkoutProofImage: firstNewBase64Photo || undefined,
         checkoutPhotosByField:
           allUploadedPhotos.length > 0 ? photosByField : undefined,

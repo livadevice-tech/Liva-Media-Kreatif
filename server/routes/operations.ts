@@ -465,9 +465,9 @@ export function registerOperationsRoutes(app: Express) {
       return Number.isNaN(num) ? null : num;
     };
 
-    const gmvNum = parseNumeric(body.revenueGenerated ?? checkoutData.gmv);
+    const gmvNum = parseNumeric(body.revenueGenerated ?? checkoutData.gmv ?? checkoutData.tiktok_gmv);
     const durNum = parseNumeric(body.liveDuration ?? checkoutData.liveDuration);
-    const ordersNum = parseNumeric(body.orders ?? checkoutData.orders);
+    const ordersNum = parseNumeric(body.orders ?? checkoutData.orders ?? checkoutData.tiktok_produk_terjual);
 
     const saveBase64CheckoutPhoto = (imgData: string): string | null => {
       try {

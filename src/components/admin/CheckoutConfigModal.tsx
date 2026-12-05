@@ -19,6 +19,7 @@ import {
   type CheckoutPlatformScope,
   DEFAULT_CHECKOUT_FIELDS,
   DEFAULT_SHOPEE_EXTRA_FIELDS,
+  DEFAULT_TIKTOK_EXTRA_FIELDS,
 } from "../../shared/utils/checkoutConfig";
 
 interface CheckoutConfigModalProps {
@@ -294,7 +295,9 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
     };
     setFields((prev) => {
       const updated = prev.map((f) =>
-        labelRenameMap[f.key] ? { ...f, label: labelRenameMap[f.key] } : f,
+        labelRenameMap[f.key]
+          ? { ...f, label: labelRenameMap[f.key], platformScope: "shopee" as CheckoutPlatformScope }
+          : f,
       );
       const existingKeys = new Set(updated.map((f) => f.key));
       const toAdd = DEFAULT_SHOPEE_EXTRA_FIELDS.filter((f) => !existingKeys.has(f.key)).map((f) => ({
@@ -310,6 +313,25 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
       return [...updated, ...toAdd];
     });
     setPlatformView("shopee");
+    setFormError(null);
+  };
+
+  const handleApplyTikTokTemplate = () => {
+    setFields((prev) => {
+      const existingKeys = new Set(prev.map((f) => f.key));
+      const toAdd = DEFAULT_TIKTOK_EXTRA_FIELDS.filter((f) => !existingKeys.has(f.key)).map((f) => ({
+        ...f,
+      }));
+      if (toAdd.length === 0) return prev;
+      const notesIdx = prev.findIndex((f) => f.key === "notes" || f.type === "photo");
+      if (notesIdx >= 0) {
+        const next = [...prev];
+        next.splice(notesIdx, 0, ...toAdd);
+        return next;
+      }
+      return [...prev, ...toAdd];
+    });
+    setPlatformView("tiktok");
     setFormError(null);
   };
 
@@ -422,6 +444,15 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
                 className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[11px] font-bold transition-colors cursor-pointer"
               >
                 + Muat Preset Shopee
+              </button>
+            )}
+            {platformView === "tiktok" && (
+              <button
+                type="button"
+                onClick={handleApplyTikTokTemplate}
+                className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white border border-slate-800 text-[11px] font-bold transition-colors cursor-pointer"
+              >
+                + Muat Preset TikTok
               </button>
             )}
             <span className="text-[10px] font-semibold text-slate-400">
@@ -872,7 +903,7 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
             onClick={() => {
               setEditingId(null);
               setFormError(null);
-              setFields(DEFAULT_CHECKOUT_FIELDS.map((f) => ({ ...f, platformScope: "all" })));
+              setFields(DEFAULT_CHECKOUT_FIELDS.map((f) => ({ ...f })));
             }}
             className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
           >
