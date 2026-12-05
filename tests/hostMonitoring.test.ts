@@ -4,6 +4,7 @@ import {
   buildHostDisciplineSummaries,
   buildHostPerformanceSummaries,
   buildReportingMatchedHostPerformance,
+  calculatePrepareLeadMinutes,
   extractCheckoutGmv,
   matchReportingBrandWithAttendance,
   parseNumericMetric,
@@ -333,4 +334,67 @@ test("matchReportingBrandWithAttendance splits GMV evenly across co-hosts sharin
   assert.equal(matched[0].sharedHostCount, 2);
   assert.equal(matched[0].brandGmv, 2500000);
   assert.equal(matched[1].brandGmv, 2500000);
+});
+
+test("calculatePrepareLeadMinutes and buildHostDisciplineSummaries evaluate >=30m Prepare Rate as grading criteria", () => {
+  // Shift 11.00, check-in 10.25 -> +35m (meets >=30m prepare target)
+  assert.equal(calculatePrepareLeadMinutes("Reg 2 (11.00-17.00)", "10:25:00"), 35);
+  // Shift 11.00, check-in 10.50 -> +10m (below 30m prepare target)
+  assert.equal(calculatePrepareLeadMinutes("Reg 2 (11.00-17.00)", "10:50:00"), 10);
+  // Overnight wrap: shift 00.30, check-in 23.55 -> +35m
+  assert.equal(calculatePrepareLeadMinutes("Safi (00.30)-(06.30)", "23:55:00"), 35);
+  // Late: shift 23.30, check-in 00.10 -> -40m
+  assert.equal(calculatePrepareLeadMinutes("M4 (23.30 - 05.30)", "00:10:00"), -40);
+
+  const logs: AttendanceLog[] = [
+    // Riska: 100% On-Time AND 100% Prepare (>=30m) -> Sangat Disiplin
+    {
+      id: "p1",
+      hostId: "h1",
+      hostName: "Riska",
+      date: "2026-12-05",
+      shiftHours: "Reg 2 (11.00-17.00)",
+      status: "Present",
+      checkInTime: "10:25:00",
+    } as AttendanceLog,
+    {
+      id: "p2",
+      hostId: "h1",
+      hostName: "Riska",
+      date: "2026-12-06",
+      shiftHours: "Safi (00.30)-(06.30)",
+      status: "Present",
+      checkInTime: "23:55:00",
+    } as AttendanceLog,
+    // Nadya: 100% On-Time BUT 0% Prepare (datang mepet 10 menit sebelum shift) -> Perlu Pembinaan
+    {
+      id: "p3",
+      hostId: "h2",
+      hostName: "Nadya",
+      date: "2026-12-05",
+      shiftHours: "Reg 2 (11.00-17.00)",
+      status: "Present",
+      checkInTime: "10:50:00",
+    } as AttendanceLog,
+    {
+      id: "p4",
+      hostId: "h2",
+      hostName: "Nadya",
+      date: "2026-12-06",
+      shiftHours: "Reg 2 (11.00-17.00)",
+      status: "Present",
+      checkInTime: "10:55:00",
+    } as AttendanceLog,
+  ];
+
+  const disc = buildHostDisciplineSummaries(logs, sampleHosts);
+  const riska = disc.find((d) => d.hostId === "h1")!;
+  assert.equal(riska.prepareRate, 100);
+  assert.equal(riska.avgPrepareMinutes, 35);
+  assert.equal(riska.grade, "Sangat Disiplin");
+
+  const nadya = disc.find((d) => d.hostId === "h2")!;
+  assert.equal(nadya.onTimeRate, 100);
+  assert.equal(nadya.prepareRate, 0);
+  assert.equal(nadya.grade, "Perlu Pembinaan");
 });

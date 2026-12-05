@@ -77,6 +77,10 @@ export interface HostDisciplineSummary {
   missingCheckoutCount: number;
   onTimeRate: number; // 0..100
   checkoutCompletionRate: number; // 0..100
+  prepareEvaluatedCount: number;
+  prepareOnTimeCount: number; // check-in >= 30 menit sebelum jam mulai shift
+  prepareRate: number; // 0..100
+  avgPrepareMinutes: number | null; // positif = menit sebelum shift, negatif = menit setelah shift mulai
   grade: "Sangat Disiplin" | "Disiplin" | "Perlu Pembinaan";
 }
 
@@ -203,12 +207,38 @@ export function buildHostPerformanceSummaries(
     .sort((a, b) => b.totalGmv - a.totalGmv || b.totalSessions - a.totalSessions);
 }
 
+export const PREPARE_LEAD_MINUTES_TARGET = 30;
+
+/**
+ * Menghitung selisih menit antara jam mulai shift dan waktu check-in host.
+ * Positif = datang lebih awal (misal +35 berarti 35 menit sebelum shift dimulai).
+ * Negatif = datang setelah jam mulai shift (misal -10 berarti telat 10 menit).
+ * Mendukung shift lintas tengah malam (misal shift 00.30, check-in 23.55 -> +35 menit).
+ */
+export function calculatePrepareLeadMinutes(
+  shiftHours?: string | null,
+  checkInTime?: string | null,
+): number | null {
+  const shiftRange = parseShiftRangeMinutes(shiftHours);
+  const shiftStartMin = shiftRange ? shiftRange.start : parseMinutesFromTimeString(shiftHours);
+  const checkInMin = parseMinutesFromTimeString(checkInTime);
+  if (shiftStartMin === null || checkInMin === null) return null;
+
+  let leadMinutes = shiftStartMin - checkInMin;
+  if (leadMinutes < -720) leadMinutes += 1440;
+  if (leadMinutes > 720) leadMinutes -= 1440;
+  return leadMinutes;
+}
+
 export function buildHostDisciplineSummaries(
   logs: AttendanceLog[],
   hosts: HostEmployee[],
 ): HostDisciplineSummary[] {
   const hostById = new Map<string, HostEmployee>(hosts.map((h) => [h.id, h] as const));
-  const map = new Map<string, HostDisciplineSummary>();
+  const map = new Map<
+    string,
+    HostDisciplineSummary & { _prepareMinSum: number }
+  >();
 
   for (const log of logs) {
     const hostKey = log.hostId || log.hostName || "unknown";
@@ -229,7 +259,12 @@ export function buildHostDisciplineSummaries(
         missingCheckoutCount: 0,
         onTimeRate: 0,
         checkoutCompletionRate: 0,
+        prepareEvaluatedCount: 0,
+        prepareOnTimeCount: 0,
+        prepareRate: 0,
+        avgPrepareMinutes: null,
         grade: "Disiplin",
+        _prepareMinSum: 0,
       };
       map.set(hostKey, entry);
     }
@@ -246,11 +281,20 @@ export function buildHostDisciplineSummaries(
       entry.checkedInCount += 1;
       if (checkedOut) entry.checkedOutCount += 1;
       else entry.missingCheckoutCount += 1;
+
+      const leadMin = calculatePrepareLeadMinutes(log.shiftHours, log.checkInTime);
+      if (leadMin !== null) {
+        entry.prepareEvaluatedCount += 1;
+        entry._prepareMinSum += leadMin;
+        if (leadMin >= PREPARE_LEAD_MINUTES_TARGET) {
+          entry.prepareOnTimeCount += 1;
+        }
+      }
     }
   }
 
   return Array.from(map.values())
-    .map((item) => {
+    .map(({ _prepareMinSum, ...item }) => {
       const attendedTotal = item.presentCount + item.lateCount + item.absentCount;
       const onTimeRate =
         attendedTotal > 0 ? Math.round((item.presentCount / attendedTotal) * 100) : 100;
@@ -258,10 +302,25 @@ export function buildHostDisciplineSummaries(
         item.checkedInCount > 0
           ? Math.round((item.checkedOutCount / item.checkedInCount) * 100)
           : 0;
+      const prepareRate =
+        item.prepareEvaluatedCount > 0
+          ? Math.round((item.prepareOnTimeCount / item.prepareEvaluatedCount) * 100)
+          : 0;
+      const avgPrepareMinutes =
+        item.prepareEvaluatedCount > 0
+          ? Math.round(_prepareMinSum / item.prepareEvaluatedCount)
+          : null;
+
+      // Acuan penilaian: menggabungkan On-Time Rate, Prepare Rate (>=30m sebelum shift), dan ketidakhadiran (Alpa)
+      const hasPrepareData = item.prepareEvaluatedCount > 0;
       const grade: HostDisciplineSummary["grade"] =
-        onTimeRate >= 95 && item.absentCount === 0
+        onTimeRate >= 95 &&
+        item.absentCount === 0 &&
+        (!hasPrepareData || prepareRate >= 85)
           ? "Sangat Disiplin"
-          : onTimeRate >= 80 && item.absentCount <= 1
+          : onTimeRate >= 80 &&
+              item.absentCount <= 1 &&
+              (!hasPrepareData || prepareRate >= 60)
             ? "Disiplin"
             : "Perlu Pembinaan";
 
@@ -269,10 +328,17 @@ export function buildHostDisciplineSummaries(
         ...item,
         onTimeRate,
         checkoutCompletionRate,
+        prepareRate,
+        avgPrepareMinutes,
         grade,
       };
     })
-    .sort((a, b) => b.onTimeRate - a.onTimeRate || b.totalLogs - a.totalLogs);
+    .sort(
+      (a, b) =>
+        b.prepareRate - a.prepareRate ||
+        b.onTimeRate - a.onTimeRate ||
+        b.totalLogs - a.totalLogs,
+    );
 }
 
 function normalizeDateYMD(raw?: string | null): string {

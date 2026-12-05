@@ -32,10 +32,12 @@ import {
   buildHostDisciplineSummaries,
   buildHostPerformanceSummaries,
   buildReportingMatchedHostPerformance,
+  calculatePrepareLeadMinutes,
   extractCheckoutDuration,
   extractCheckoutGmv,
   isCheckedOutLog,
   matchReportingBrandWithAttendance,
+  PREPARE_LEAD_MINUTES_TARGET,
 } from "../../shared/utils/hostMonitoring";
 
 interface HostMonitoringPanelProps {
@@ -407,16 +409,33 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
     let excused = 0;
     let absent = 0;
     let missingCheckout = 0;
+    let prepareOnTime = 0;
+    let prepareEvaluated = 0;
     for (const row of disciplineByHost) {
       present += row.presentCount;
       late += row.lateCount;
       excused += row.excusedCount;
       absent += row.absentCount;
       missingCheckout += row.missingCheckoutCount;
+      prepareOnTime += row.prepareOnTimeCount;
+      prepareEvaluated += row.prepareEvaluatedCount;
     }
     const base = present + late + absent;
     const onTimeRate = base > 0 ? Math.round((present / base) * 100) : 100;
-    return { present, late, excused, absent, missingCheckout, onTimeRate, total: filteredBaseLogs.length };
+    const prepareRate =
+      prepareEvaluated > 0 ? Math.round((prepareOnTime / prepareEvaluated) * 100) : 0;
+    return {
+      present,
+      late,
+      excused,
+      absent,
+      missingCheckout,
+      onTimeRate,
+      prepareOnTime,
+      prepareEvaluated,
+      prepareRate,
+      total: filteredBaseLogs.length,
+    };
   }, [disciplineByHost, filteredBaseLogs.length]);
 
   const brandOptions = useMemo(() => {
@@ -1385,6 +1404,19 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span>Prepare Rate (≥{PREPARE_LEAD_MINUTES_TARGET}m)</span>
+                <Clock className="w-4 h-4 text-indigo-500" />
+              </div>
+              <div className="text-2xl font-black text-indigo-700 mt-1.5 font-mono">
+                {discKpi.prepareRate}%
+              </div>
+              <div className="text-[11px] text-slate-500 font-semibold mt-1">
+                {discKpi.prepareOnTime}/{discKpi.prepareEvaluated} sesi check-in ≥{PREPARE_LEAD_MINUTES_TARGET}m sebelum shift
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                 <span>On-Time Rate</span>
                 <CheckCircle2 className="w-4 h-4 text-emerald-500" />
               </div>
@@ -1392,20 +1424,7 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                 {discKpi.onTimeRate}%
               </div>
               <div className="text-[11px] text-slate-500 font-semibold mt-1">
-                Dari {discKpi.total} total rekaman absen
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-              <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <span>Hadir Tepat Waktu</span>
-                <CheckCircle2 className="w-4 h-4 text-blue-500" />
-              </div>
-              <div className="text-2xl font-black text-slate-900 mt-1.5 font-mono">
-                {discKpi.present}
-              </div>
-              <div className="text-[11px] text-slate-500 font-semibold mt-1">
-                Sesi berstatus Present
+                Hadir {discKpi.present} dari {discKpi.total} rekaman absen
               </div>
             </div>
 
@@ -1438,13 +1457,14 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
 
           {/* Discipline Summary per Host */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
               <div>
                 <h3 className="text-sm font-black text-slate-900">
                   Rangkuman Kedisiplinan per Host (Dari Data Check-In)
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Rekap ketepatan waktu, keterlambatan, izin/alpa, dan kepatuhan checkout masing-masing host.
+                  Acuan penilaian: <strong>Sangat Disiplin</strong> (On-Time ≥95%, Prepare ≥85%, 0 Alpa) •{" "}
+                  <strong>Disiplin</strong> (On-Time ≥80%, Prepare ≥60%, ≤1 Alpa).
                 </p>
               </div>
               <span className="text-[11px] font-mono font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
@@ -1462,6 +1482,7 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                     <th className="py-3 px-4 text-center">Telat</th>
                     <th className="py-3 px-4 text-center">Izin</th>
                     <th className="py-3 px-4 text-center">Alpa</th>
+                    <th className="py-3 px-4">Prepare Rate (≥30m)</th>
                     <th className="py-3 px-4">On-Time Rate</th>
                     <th className="py-3 px-4 text-center">Kepatuhan Checkout</th>
                     <th className="py-3 px-4 text-center">Predikat</th>
@@ -1470,7 +1491,7 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {disciplineByHost.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-400 text-xs">
+                      <td colSpan={10} className="py-12 text-center text-slate-400 text-xs">
                         Belum ada data absensi check-in pada periode yang dipilih.
                       </td>
                     </tr>
@@ -1508,7 +1529,38 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                         <td className="py-3 px-4 text-center font-mono font-bold text-rose-600">
                           {row.absentCount}
                         </td>
-                        <td className="py-3 px-4 min-w-[140px]">
+                        <td className="py-3 px-4 min-w-[165px]">
+                          {row.prepareEvaluatedCount > 0 ? (
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      row.prepareRate >= 85
+                                        ? "bg-indigo-600"
+                                        : row.prepareRate >= 60
+                                          ? "bg-amber-500"
+                                          : "bg-rose-500"
+                                    }`}
+                                    style={{ width: `${row.prepareRate}%` }}
+                                  />
+                                </div>
+                                <span className="font-mono font-bold text-[11px] text-slate-800 w-9 text-right">
+                                  {row.prepareRate}%
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-mono">
+                                {row.prepareOnTimeCount}/{row.prepareEvaluatedCount} sesi
+                                {row.avgPrepareMinutes !== null
+                                  ? ` • avg ${row.avgPrepareMinutes >= 0 ? `H-${row.avgPrepareMinutes}m` : `+${Math.abs(row.avgPrepareMinutes)}m`}`
+                                  : ""}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-slate-300">-</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 min-w-[130px]">
                           <div className="flex items-center gap-2">
                             <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
                               <div
@@ -1608,7 +1660,27 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                         <span className="text-[11px] text-slate-500">{log.platform || "-"}</span>
                       </td>
                       <td className="py-3 px-4 font-mono font-bold text-blue-700 whitespace-nowrap">
-                        {log.checkInTime ? log.checkInTime.substring(0, 5) : "-"}
+                        {(() => {
+                          const leadMin = calculatePrepareLeadMinutes(log.shiftHours, log.checkInTime);
+                          return (
+                            <div className="inline-flex items-center gap-1.5">
+                              <span>{log.checkInTime ? log.checkInTime.substring(0, 5) : "-"}</span>
+                              {leadMin !== null && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                                    leadMin >= PREPARE_LEAD_MINUTES_TARGET
+                                      ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                      : leadMin >= 0
+                                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                                        : "bg-rose-50 text-rose-700 border-rose-200"
+                                  }`}
+                                >
+                                  {leadMin >= 0 ? `H-${leadMin}m` : `+${Math.abs(leadMin)}m`}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-3 px-4 text-center whitespace-nowrap">
                         <span

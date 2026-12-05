@@ -354,15 +354,15 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
 
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            <span>Kedisiplinan</span>
+            <span>Kedisiplinan &amp; Prepare</span>
             <Clock className="w-4 h-4 text-blue-500" />
           </div>
           <div className="text-xl font-black text-slate-900 font-mono mt-1.5">
-            {disciplineSummary ? `${disciplineSummary.onTimeRate}%` : "-"}
-            <span className="text-xs font-semibold text-slate-400 ml-1">On-Time</span>
+            {disciplineSummary ? `${disciplineSummary.prepareRate}%` : "-"}
+            <span className="text-xs font-semibold text-slate-400 ml-1">Prepare ≥30m</span>
           </div>
           <div className="text-[11px] text-slate-500 font-semibold mt-1">
-            Hadir {disciplineSummary?.presentCount || 0} • Telat {disciplineSummary?.lateCount || 0} • Alpa {disciplineSummary?.absentCount || 0} • Out {disciplineSummary?.checkoutCompletionRate || 0}%
+            On-Time {disciplineSummary?.onTimeRate ?? 0}% • Hadir {disciplineSummary?.presentCount || 0} • Telat {disciplineSummary?.lateCount || 0} • Alpa {disciplineSummary?.absentCount || 0}
           </div>
         </div>
       </div>
