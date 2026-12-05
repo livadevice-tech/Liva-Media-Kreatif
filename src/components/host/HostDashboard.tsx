@@ -1835,14 +1835,57 @@ export default function HostDashboard({
         </div>
 
         {/* JADWAL Card */}
-        {upcomingSchedule ? (
-          <div className="bg-gradient-to-br from-blue-500 to-indigo-700 rounded-[24px] p-5 text-white shadow-[0_8px_24px_rgba(79,70,229,0.25)] mb-8 relative overflow-hidden">
+        {upcomingSchedule ? (() => {
+          const normalizeShiftKey = (val: string) =>
+            String(val || '').toLowerCase().replace(/\s+/g, '').replace(/[–—]/g, '-');
+          const schedShiftNorm = normalizeShiftKey(upcomingSchedule.timeSlot || upcomingSchedule.shift || '');
+          const schedBrandNorm = String(upcomingSchedule.brandHandled || upcomingSchedule.brand || '').trim().toLowerCase();
+
+          const matchedScheduleLog = (hostLogs || []).find((l: any) => {
+            const logDate = String(l.date || '').split('T')[0].split(' ')[0];
+            if (logDate !== upcomingDateStr) return false;
+            const sameShift = schedShiftNorm && normalizeShiftKey(l.shiftHours || '') === schedShiftNorm;
+            const sameBrand = !schedBrandNorm || String(l.brandHandled || '').trim().toLowerCase() === schedBrandNorm;
+            return sameShift && sameBrand;
+          }) || (hostLogs || []).find((l: any) => {
+            const logDate = String(l.date || '').split('T')[0].split(' ')[0];
+            return logDate === upcomingDateStr && Boolean(l.checkInTime || l.status === 'Present' || l.status === 'Late');
+          });
+
+          const isCheckedInForCard = Boolean(
+            matchedScheduleLog &&
+              (matchedScheduleLog.checkInTime ||
+                matchedScheduleLog.status === 'Present' ||
+                matchedScheduleLog.status === 'Late'),
+          );
+          const isCheckedOutForCard = Boolean(matchedScheduleLog?.checkOutTime);
+
+          return (
+          <div className="bg-gradient-to-br from-blue-500 to-indigo-700 rounded-[24px] p-5 text-white shadow-[0_8px_24px_rgba(79,70,229,0.25)] mb-6 relative overflow-hidden">
             {/* subtle decorative blur behind */}
             <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 blur-[30px] rounded-full -translate-y-1/2 translate-x-1/2"></div>
             
             <div className="relative z-10">
-              <div className="flex items-center justify-between gap-2">
-                <span className="bg-white/20 backdrop-blur-sm px-2.5 py-1 rounded text-[9px] font-bold tracking-wider uppercase">{upcomingLabel}</span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="bg-white/20 backdrop-blur-sm px-2.5 py-1 rounded text-[9px] font-bold tracking-wider uppercase">{upcomingLabel}</span>
+                  {isCheckedOutForCard ? (
+                    <span className="bg-emerald-400/25 border border-emerald-200/40 text-emerald-50 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1">
+                      <CheckCircle2 size={11} className="shrink-0" />
+                      <span>Sudah Checkout ({String(matchedScheduleLog.checkOutTime).slice(0, 5)})</span>
+                    </span>
+                  ) : isCheckedInForCard ? (
+                    <span className="bg-emerald-400/25 border border-emerald-200/40 text-emerald-50 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1">
+                      <CheckCircle2 size={11} className="shrink-0" />
+                      <span>Sudah Absen Check-In ({String(matchedScheduleLog.checkInTime || '-').slice(0, 5)})</span>
+                    </span>
+                  ) : (
+                    <span className="bg-amber-400/25 border border-amber-200/40 text-amber-50 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1">
+                      <Clock size={11} className="shrink-0" />
+                      <span>Status: Belum Absen</span>
+                    </span>
+                  )}
+                </div>
                 {getSchedulePlatform(upcomingSchedule) !== '-' && (
                   <span className="bg-white/15 backdrop-blur-sm px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide flex items-center gap-1.5 border border-white/20 shadow-xs">
                     <Radio size={11} className="text-emerald-300 animate-pulse shrink-0" />
@@ -1872,25 +1915,46 @@ export default function HostDashboard({
                 </div>
               </div>
               
-              <div className="flex items-center justify-between">
-                <button 
-                  onClick={() => {
-                    if (upcomingSchedule) {
-                      const plat = upcomingSchedule.platform || getSchedulePlatform(upcomingSchedule);
-                      setHostForm((prev: any) => ({
-                        ...prev,
-                        brand: upcomingSchedule.brandHandled || upcomingSchedule.brand || prev.brand,
-                        platform: (plat && plat !== '-') ? plat : prev.platform,
-                        shift: upcomingSchedule.timeSlot || upcomingSchedule.shift || prev.shift,
-                        studio: upcomingSchedule.studio || prev.studio,
-                      }));
-                    }
-                    setIsAbsenModalOpen(true);
-                  }}
-                  className="bg-white text-blue-600 rounded-[14px] px-4 py-2.5 font-bold text-xs flex items-center gap-2 hover:bg-slate-50 transition-colors shadow-sm cursor-pointer"
-                >
-                  <Clock size={16} className="text-blue-500" /> {hasCheckedInSelectedDate ? 'Sudah Absen' : 'Belum Absen'}
-                </button>
+              <div className="flex items-center justify-between gap-3">
+                {isCheckedOutForCard ? (
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutTargetLog(matchedScheduleLog)}
+                    className="bg-emerald-500 hover:bg-emerald-400 text-white rounded-[14px] px-4 py-2.5 font-bold text-xs flex items-center gap-2 transition-colors shadow-sm cursor-pointer"
+                  >
+                    <CheckCircle2 size={16} />
+                    <span>Sudah Checkout • Lihat / Edit</span>
+                  </button>
+                ) : isCheckedInForCard ? (
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutTargetLog(matchedScheduleLog)}
+                    className="bg-white text-indigo-700 hover:bg-indigo-50 rounded-[14px] px-4 py-2.5 font-black text-xs flex items-center gap-2 transition-colors shadow-sm cursor-pointer"
+                  >
+                    <LogOut size={16} className="text-indigo-600" />
+                    <span>Absen Checkout</span>
+                  </button>
+                ) : (
+                  <button 
+                    onClick={() => {
+                      if (upcomingSchedule) {
+                        const plat = upcomingSchedule.platform || getSchedulePlatform(upcomingSchedule);
+                        setHostForm((prev: any) => ({
+                          ...prev,
+                          brand: upcomingSchedule.brandHandled || upcomingSchedule.brand || prev.brand,
+                          platform: (plat && plat !== '-') ? plat : prev.platform,
+                          shift: upcomingSchedule.timeSlot || upcomingSchedule.shift || prev.shift,
+                          studio: upcomingSchedule.studio || prev.studio,
+                        }));
+                      }
+                      setIsAbsenModalOpen(true);
+                    }}
+                    className="bg-white text-blue-600 rounded-[14px] px-4 py-2.5 font-bold text-xs flex items-center gap-2 hover:bg-slate-50 transition-colors shadow-sm cursor-pointer"
+                  >
+                    <Clock size={16} className="text-blue-500" />
+                    <span>Absen Check-In</span>
+                  </button>
+                )}
                 <div className="flex flex-col items-end">
                   <span className="text-[10px] text-white/80 font-medium mb-0.5">Jam Mulai</span>
                   <span className="font-black text-xl tracking-wide font-mono">
@@ -1915,7 +1979,8 @@ export default function HostDashboard({
               </div>
             </div>
           </div>
-        ) : (
+          );
+        })() : (
           <div className="bg-white rounded-[24px] p-5 border border-slate-200/80 shadow-sm mb-8">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400">
@@ -1960,21 +2025,17 @@ export default function HostDashboard({
           </div>
         )}
 
-        {/* Active Sessions: Absen Checkout & Completed Checkout Status */}
+        {/* Active Sessions: Absen Checkout & Completed Checkout Status (only for today's checked-in logs) */}
         {(() => {
           const todayYMD = getLocalTodayYMD();
-          const yesterdayDate = new Date();
-          yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-          const yesterdayYMD = `${yesterdayDate.getFullYear()}-${String(yesterdayDate.getMonth() + 1).padStart(2, '0')}-${String(yesterdayDate.getDate()).padStart(2, '0')}`;
 
           const normalizeShiftKey = (val: string) =>
             String(val || '').toLowerCase().replace(/\s+/g, '').replace(/[–—]/g, '-');
 
           const rawPendingCheckouts = (hostLogs || []).filter((l: any) => {
             const logDate = String(l.date || '').split('T')[0].split(' ')[0];
-            const isRecent = logDate === todayYMD || logDate === yesterdayYMD;
             const isCheckedIn = Boolean(l.checkInTime || l.status === 'Present' || l.status === 'Late');
-            return isRecent && isCheckedIn && !l.checkOutTime;
+            return logDate === todayYMD && isCheckedIn && !l.checkOutTime;
           });
 
           const seenPendingKeys = new Set<string>();
