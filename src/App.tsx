@@ -13471,23 +13471,6 @@ export default function App() {
                   config={checkoutFormConfig}
                   onSaveConfig={handleSaveCheckoutConfig}
                 />
-                {canEditAttendanceLogs && (
-                  <EditAttendanceLogModal
-                    log={editingAttendanceLog}
-                    hosts={hosts}
-                    brands={
-                      clientBrands.length > 0
-                        ? clientBrands.filter((b) => b.isActive !== false).map((b) => b.name)
-                        : brands
-                    }
-                    platforms={platforms}
-                    shifts={shifts}
-                    studios={studios.map((s) => s.name)}
-                    checkoutConfig={checkoutFormConfig}
-                    onClose={() => setEditingAttendanceLog(null)}
-                    onSave={handleMasterEditAttendanceLog}
-                  />
-                )}
               </div>
             )}
 
@@ -14688,8 +14671,29 @@ export default function App() {
                 <CheckoutDetailModal
                   log={checkoutDetailLog}
                   config={checkoutFormConfig}
+                  canEdit={canEditAttendanceLogs}
+                  onEdit={(log) => setEditingAttendanceLog(log)}
+                  onDeleteCheckin={handleDeleteCheckinOnly}
+                  onDeleteCheckout={handleDeleteCheckoutOnly}
                   onClose={() => setCheckoutDetailLog(null)}
                 />
+                {canEditAttendanceLogs && (
+                  <EditAttendanceLogModal
+                    log={editingAttendanceLog}
+                    hosts={hosts}
+                    brands={
+                      clientBrands.length > 0
+                        ? clientBrands.filter((b) => b.isActive !== false).map((b) => b.name)
+                        : brands
+                    }
+                    platforms={platforms}
+                    shifts={shifts}
+                    studios={studios.map((s) => s.name)}
+                    checkoutConfig={checkoutFormConfig}
+                    onClose={() => setEditingAttendanceLog(null)}
+                    onSave={handleMasterEditAttendanceLog}
+                  />
+                )}
 
                 {deleteChoiceLog && createPortal(
                   <div

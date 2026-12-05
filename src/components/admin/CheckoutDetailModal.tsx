@@ -1,12 +1,16 @@
-import React from "react";
+import React, { useState } from "react";
 import { createPortal } from "react-dom";
-import { X, Clock, CheckCircle2, Camera, ExternalLink } from "lucide-react";
+import { X, Clock, CheckCircle2, Camera, ExternalLink, Pencil, Trash2, Loader2 } from "lucide-react";
 import type { AttendanceLog } from "../../types";
 import type { CheckoutFieldConfig, CheckoutFormConfig } from "../../shared/utils/checkoutConfig";
 
 interface CheckoutDetailModalProps {
   log: AttendanceLog | null;
   config: CheckoutFormConfig;
+  canEdit?: boolean;
+  onEdit?: (log: AttendanceLog) => void;
+  onDeleteCheckin?: (log: AttendanceLog) => Promise<void>;
+  onDeleteCheckout?: (log: AttendanceLog) => Promise<void>;
   onClose: () => void;
 }
 
@@ -29,9 +33,24 @@ function isPhotoListValue(val: unknown, meta?: CheckoutFieldConfig): val is stri
 export const CheckoutDetailModal: React.FC<CheckoutDetailModalProps> = ({
   log,
   config,
+  canEdit = false,
+  onEdit,
+  onDeleteCheckin,
+  onDeleteCheckout,
   onClose,
 }) => {
+  const [busyAction, setBusyAction] = useState<"checkin" | "checkout" | null>(null);
+
   if (!log) return null;
+
+  const hasCheckinData = Boolean(
+    log.checkInTime || log.proofUrl || log.proof_url || log.proofImage || log.proof_image,
+  );
+  const hasCheckoutData = Boolean(
+    log.checkOutTime ||
+      log.hasCheckoutPhoto ||
+      (log.checkoutData && Object.keys(log.checkoutData).length > 0),
+  );
 
   const data = log.checkoutData || {};
   const fieldByKey = new Map<string, CheckoutFieldConfig>(
@@ -218,6 +237,87 @@ export const CheckoutDetailModal: React.FC<CheckoutDetailModalProps> = ({
             </div>
           ))}
         </div>
+
+        {/* Footer Actions: Delete Check-In / Check-Out & Edit */}
+        {(onEdit || onDeleteCheckin || onDeleteCheckout) && (
+          <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onDeleteCheckin && (
+                <button
+                  type="button"
+                  disabled={!hasCheckinData || busyAction !== null}
+                  onClick={async () => {
+                    if (!window.confirm(`Hapus data Check-In (jam masuk & foto masuk) untuk ${log.hostName}?`)) return;
+                    setBusyAction("checkin");
+                    try {
+                      await onDeleteCheckin(log);
+                      onClose();
+                    } finally {
+                      setBusyAction(null);
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  {busyAction === "checkin" ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3 h-3" />
+                  )}
+                  <span>Hapus Check-In</span>
+                </button>
+              )}
+
+              {onDeleteCheckout && (
+                <button
+                  type="button"
+                  disabled={!hasCheckoutData || busyAction !== null}
+                  onClick={async () => {
+                    if (!window.confirm(`Hapus data Check-Out (jam keluar, GMV/metrik & foto checkout) untuk ${log.hostName}?`)) return;
+                    setBusyAction("checkout");
+                    try {
+                      await onDeleteCheckout(log);
+                      onClose();
+                    } finally {
+                      setBusyAction(null);
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  {busyAction === "checkout" ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3 h-3" />
+                  )}
+                  <span>Hapus Check-Out</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 ml-auto">
+              {canEdit && onEdit && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => {
+                    onClose();
+                    onEdit(log);
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit Data</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-bold cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>,
     document.body,
