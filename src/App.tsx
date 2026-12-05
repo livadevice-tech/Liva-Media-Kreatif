@@ -1037,6 +1037,8 @@ export default function App() {
   const [isCheckoutConfigModalOpen, setIsCheckoutConfigModalOpen] = useState(false);
   const [checkoutDetailLog, setCheckoutDetailLog] = useState<AttendanceLog | null>(null);
   const [editingAttendanceLog, setEditingAttendanceLog] = useState<AttendanceLog | null>(null);
+  const [deleteChoiceLog, setDeleteChoiceLog] = useState<AttendanceLog | null>(null);
+  const [isDeletingChoice, setIsDeletingChoice] = useState(false);
   const [dbCheckStateFilter, setDbCheckStateFilter] = useState<"All" | "CheckedInOnly" | "CheckedOut">("All");
 
   useEffect(() => {
@@ -5165,6 +5167,64 @@ export default function App() {
     await logsApi.update(updatedLog.id, updatedLog);
     setLogs((prev) => prev.map((l) => (l.id === updatedLog.id ? updatedLog : l)));
     customAlert(`Data absensi ${updatedLog.hostName} (${updatedLog.date}) berhasil diperbarui.`);
+  };
+
+  const handleDeleteCheckoutOnly = async (log: AttendanceLog) => {
+    setIsDeletingChoice(true);
+    try {
+      const updated = await logsApi.deleteCheckout(log.id);
+      setLogs((prev) =>
+        prev.map((item) =>
+          item.id === log.id
+            ? {
+                ...item,
+                ...(updated && (updated as any).id ? updated : {}),
+                checkOutTime: undefined,
+                checkoutData: undefined,
+                checkoutProofUrl: undefined,
+                checkoutProofImage: undefined,
+                hasCheckoutPhoto: false,
+                revenueGenerated: 0,
+                orders: 0,
+              }
+            : item,
+        ),
+      );
+      setDeleteChoiceLog(null);
+      customAlert(`Data Check-Out ${log.hostName} berhasil dihapus. Data Check-In tetap tersimpan.`);
+    } catch (err: any) {
+      customAlert(err?.message || "Gagal menghapus data Check-Out.");
+    } finally {
+      setIsDeletingChoice(false);
+    }
+  };
+
+  const handleDeleteCheckinOnly = async (log: AttendanceLog) => {
+    setIsDeletingChoice(true);
+    try {
+      const updated = await logsApi.deleteCheckin(log.id);
+      setLogs((prev) =>
+        prev.map((item) =>
+          item.id === log.id
+            ? {
+                ...item,
+                ...(updated && (updated as any).id ? updated : {}),
+                checkInTime: undefined,
+                proofUrl: undefined,
+                proof_url: undefined,
+                proofImage: undefined,
+                proof_image: undefined,
+              }
+            : item,
+        ),
+      );
+      setDeleteChoiceLog(null);
+      customAlert(`Data Check-In ${log.hostName} berhasil dihapus. Data Check-Out tetap tersimpan.`);
+    } catch (err: any) {
+      customAlert(err?.message || "Gagal menghapus data Check-In.");
+    } finally {
+      setIsDeletingChoice(false);
+    }
   };
 
   const handleUpdateLogStatus = async (
@@ -13170,9 +13230,10 @@ export default function App() {
                                             )}
                                             <button
                                               id={`btn_delete_log_${item.id}`}
-                                              onClick={() => setPendingDeleteLogId(item.id)}
+                                              type="button"
+                                              onClick={() => setDeleteChoiceLog(item)}
                                               className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-all cursor-pointer border-0 bg-transparent"
-                                              title="Hapus log ini"
+                                              title="Hapus data Check-In, Check-Out, atau seluruh log"
                                             >
                                               <Trash2 className="w-4 h-4" />
                                             </button>
@@ -13321,6 +13382,17 @@ export default function App() {
                                         Edit
                                       </button>
                                     )}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setDeleteChoiceLog(item);
+                                      }}
+                                      className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg border-0 transition-colors cursor-pointer"
+                                      title="Opsi Hapus Absen"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
                                   </div>
                                 </div>
                                 {(item.proofImage || item.proof_image || item.proofUrl || item.proof_url) && (
@@ -14644,6 +14716,128 @@ export default function App() {
                   config={checkoutFormConfig}
                   onClose={() => setCheckoutDetailLog(null)}
                 />
+
+                {deleteChoiceLog && createPortal(
+                  <div
+                    className="fixed inset-0 z-[9996] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+                    onClick={() => !isDeletingChoice && setDeleteChoiceLog(null)}
+                  >
+                    <div
+                      className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-fadeIn"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="px-5 py-4 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                            <Trash2 className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-black text-slate-900">
+                              Pilih Data yang Akan Dihapus
+                            </h3>
+                            <p className="text-[11px] text-slate-500">
+                              {deleteChoiceLog.hostName} • {deleteChoiceLog.date} • {deleteChoiceLog.brandHandled}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isDeletingChoice}
+                          onClick={() => setDeleteChoiceLog(null)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="p-5 space-y-2.5">
+                        {(() => {
+                          const hasCheckout = Boolean(
+                            deleteChoiceLog.checkOutTime ||
+                              deleteChoiceLog.hasCheckoutPhoto ||
+                              (deleteChoiceLog.checkoutData && Object.keys(deleteChoiceLog.checkoutData).length > 0),
+                          );
+                          const hasCheckin = Boolean(
+                            deleteChoiceLog.checkInTime ||
+                              deleteChoiceLog.proofUrl ||
+                              deleteChoiceLog.proof_url ||
+                              deleteChoiceLog.proofImage ||
+                              deleteChoiceLog.proof_image,
+                          );
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                disabled={!hasCheckout || isDeletingChoice}
+                                onClick={() => handleDeleteCheckoutOnly(deleteChoiceLog)}
+                                className="w-full p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100/80 text-left transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                              >
+                                <div className="text-xs font-black text-amber-900">
+                                  Hapus Data Check-Out Saja
+                                </div>
+                                <p className="text-[11px] text-amber-700 mt-0.5">
+                                  {hasCheckout
+                                    ? "Menghapus jam checkout, laporan GMV/metrik, dan foto checkout. Data Check-In tetap aman."
+                                    : "Belum ada data Check-Out pada baris absensi ini."}
+                                </p>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={!hasCheckin || isDeletingChoice}
+                                onClick={() => handleDeleteCheckinOnly(deleteChoiceLog)}
+                                className="w-full p-3.5 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100/80 text-left transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                              >
+                                <div className="text-xs font-black text-blue-900">
+                                  Hapus Data Check-In Saja
+                                </div>
+                                <p className="text-[11px] text-blue-700 mt-0.5">
+                                  {hasCheckin
+                                    ? "Menghapus jam check-in dan foto absen masuk. Data Check-Out (jika ada) tetap tersimpan."
+                                    : "Belum ada data Check-In pada baris absensi ini."}
+                                </p>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isDeletingChoice}
+                                onClick={async () => {
+                                  setIsDeletingChoice(true);
+                                  try {
+                                    await handleDeleteLog(deleteChoiceLog.id);
+                                    setDeleteChoiceLog(null);
+                                  } finally {
+                                    setIsDeletingChoice(false);
+                                  }
+                                }}
+                                className="w-full p-3.5 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100/80 text-left transition-all cursor-pointer disabled:opacity-40"
+                              >
+                                <div className="text-xs font-black text-rose-900">
+                                  Hapus Semua (Hapus Baris Absen)
+                                </div>
+                                <p className="text-[11px] text-rose-700 mt-0.5">
+                                  Menghapus seluruh rekaman absensi (Check-In &amp; Check-Out) secara permanen.
+                                </p>
+                              </button>
+                            </>
+                          );
+                        })()}
+                      </div>
+
+                      <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/70 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={isDeletingChoice}
+                          onClick={() => setDeleteChoiceLog(null)}
+                          className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    </div>
+                  </div>,
+                  document.body,
+                )}
 
                 {/* ==================== PLACEHOLDER PAGES FOR NEW MODULES ==================== */}
                 {PLACEHOLDER_SIDEBAR_ITEMS.map((placeholderItem) =>

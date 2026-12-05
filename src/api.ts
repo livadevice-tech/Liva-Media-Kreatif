@@ -198,6 +198,12 @@ export const logsApi = {
   /** Hapus log */
   delete: (id: string) => request<void>('DELETE', `/logs/${id}`),
 
+  /** Hapus data Check-Out saja (Check-In tetap aman) */
+  deleteCheckout: (id: string) => request<AttendanceLog>('DELETE', `/logs/${id}/checkout`),
+
+  /** Hapus data Check-In saja (Check-Out tetap aman) */
+  deleteCheckin: (id: string) => request<AttendanceLog>('DELETE', `/logs/${id}/checkin`),
+
   /** Hapus semua log berdasarkan array ID */
   deleteMany: (ids: string[]) => request<void>('POST', '/logs/delete-many', { ids }),
 

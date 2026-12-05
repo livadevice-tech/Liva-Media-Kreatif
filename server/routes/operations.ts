@@ -996,7 +996,66 @@ export function registerOperationsRoutes(app: Express) {
     res.json({ success: true });
   }));
 
+  app.delete("/api/logs/:id/checkout", asyncHandler(async (req: Request, res: Response) => {
+    await execute(
+      `UPDATE attendance_logs
+       SET check_out_time = NULL,
+           checkout_data = NULL,
+           checkout_proof_url = NULL,
+           checkout_proof_image = NULL,
+           revenue_generated = 0,
+           orders = 0
+       WHERE id = ?`,
+      [req.params.id],
+    );
+    try {
+      await execute(`DELETE FROM attendance_checkout_photos WHERE log_id = ?`, [req.params.id]);
+    } catch {}
+    const updated = await queryOne<AttendanceLogRow>(
+      `SELECT id, host_id, host_name, employee_id, date, shift_hours,
+              platform, brand_handled, live_duration, session_count, status,
+              check_in_time, check_out_time, checkout_data, checkout_proof_url,
+              revenue_generated, conversion_rate, engagement_rate,
+              orders, avg_view_duration, studio, flagged_as_anomaly, anomaly_reason,
+              is_duplicate, flagged_as_fraud, fraud_reason, overtime_hours, is_backup_shift,
+              proof_url,
+              (CASE WHEN (proof_url IS NOT NULL AND proof_url != '') OR (proof_image IS NOT NULL AND proof_image != '') THEN 1 ELSE 0 END) AS has_photo,
+              0 AS has_checkout_photo
+       FROM attendance_logs WHERE id = ?`,
+      [req.params.id],
+    );
+    res.json(updated ? mapAttendanceLog(updated) : { success: true });
+  }));
+
+  app.delete("/api/logs/:id/checkin", asyncHandler(async (req: Request, res: Response) => {
+    await execute(
+      `UPDATE attendance_logs
+       SET check_in_time = NULL,
+           proof_url = NULL,
+           proof_image = NULL
+       WHERE id = ?`,
+      [req.params.id],
+    );
+    const updated = await queryOne<AttendanceLogRow>(
+      `SELECT id, host_id, host_name, employee_id, date, shift_hours,
+              platform, brand_handled, live_duration, session_count, status,
+              check_in_time, check_out_time, checkout_data, checkout_proof_url,
+              revenue_generated, conversion_rate, engagement_rate,
+              orders, avg_view_duration, studio, flagged_as_anomaly, anomaly_reason,
+              is_duplicate, flagged_as_fraud, fraud_reason, overtime_hours, is_backup_shift,
+              proof_url,
+              0 AS has_photo,
+              (CASE WHEN (checkout_proof_url IS NOT NULL AND checkout_proof_url != '') OR (checkout_proof_image IS NOT NULL AND checkout_proof_image != '') THEN 1 ELSE 0 END) AS has_checkout_photo
+       FROM attendance_logs WHERE id = ?`,
+      [req.params.id],
+    );
+    res.json(updated ? mapAttendanceLog(updated) : { success: true });
+  }));
+
   app.delete("/api/logs/:id", asyncHandler(async (req: Request, res: Response) => {
+    try {
+      await execute(`DELETE FROM attendance_checkout_photos WHERE log_id = ?`, [req.params.id]);
+    } catch {}
     await execute(`DELETE FROM attendance_logs WHERE id = ?`, [req.params.id]);
     res.json({ success: true });
   }));
