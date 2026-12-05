@@ -18,6 +18,7 @@ import {
   type CheckoutFormConfig,
   type CheckoutPlatformScope,
   DEFAULT_CHECKOUT_FIELDS,
+  DEFAULT_SHOPEE_EXTRA_FIELDS,
 } from "../../shared/utils/checkoutConfig";
 
 interface CheckoutConfigModalProps {
@@ -284,6 +285,25 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
     }
   };
 
+  const handleApplyShopeeTemplate = () => {
+    setFields((prev) => {
+      const existingKeys = new Set(prev.map((f) => f.key));
+      const toAdd = DEFAULT_SHOPEE_EXTRA_FIELDS.filter((f) => !existingKeys.has(f.key)).map((f) => ({
+        ...f,
+      }));
+      if (toAdd.length === 0) return prev;
+      const notesIdx = prev.findIndex((f) => f.key === "notes" || f.type === "photo");
+      if (notesIdx >= 0) {
+        const next = [...prev];
+        next.splice(notesIdx, 0, ...toAdd);
+        return next;
+      }
+      return [...prev, ...toAdd];
+    });
+    setPlatformView("shopee");
+    setFormError(null);
+  };
+
   const renderPlatformBadge = (scope?: CheckoutPlatformScope) => {
     const resolved = scope || "all";
     if (resolved === "shopee") {
@@ -385,13 +405,24 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
               );
             })}
           </div>
-          <span className="text-[10px] font-semibold text-slate-400">
-            {platformView === "all"
-              ? "Menampilkan seluruh field"
-              : platformView === "shopee"
-                ? "Pratinjau field yang muncul saat shift Shopee"
-                : "Pratinjau field yang muncul saat shift TikTok"}
-          </span>
+          <div className="flex items-center gap-2">
+            {platformView === "shopee" && (
+              <button
+                type="button"
+                onClick={handleApplyShopeeTemplate}
+                className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[11px] font-bold transition-colors cursor-pointer"
+              >
+                + Muat Preset Shopee
+              </button>
+            )}
+            <span className="text-[10px] font-semibold text-slate-400">
+              {platformView === "all"
+                ? "Menampilkan seluruh field"
+                : platformView === "shopee"
+                  ? "Field saat shift Shopee"
+                  : "Field saat shift TikTok"}
+            </span>
+          </div>
         </div>
 
         {/* Body */}
