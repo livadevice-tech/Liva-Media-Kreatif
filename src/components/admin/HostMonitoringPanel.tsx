@@ -16,10 +16,12 @@ import {
   RefreshCw,
   Database,
   Loader2,
+  ChevronRight,
 } from "lucide-react";
 import type { AttendanceLog, HostEmployee } from "../../types";
 import type { BrandPerformanceLogEntry } from "../../shared/types/reporting";
 import { reportingBrandApi } from "../../api";
+import { HostPerformanceDetailModal } from "./HostPerformanceDetailModal";
 import {
   type CheckoutFormConfig,
   resolveCheckoutPlatformBucket,
@@ -86,6 +88,19 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
   const [reportingRows, setReportingRows] = useState<BrandPerformanceLogEntry[]>([]);
   const [isLoadingReporting, setIsLoadingReporting] = useState(false);
   const [reportingError, setReportingError] = useState<string | null>(null);
+  const [selectedDetailHost, setSelectedDetailHost] = useState<{
+    hostId: string;
+    hostName: string;
+    employeeId?: string;
+  } | null>(null);
+
+  const openHostDetail = (hostId: string, hostName: string, employeeId?: string) => {
+    setSelectedDetailHost({
+      hostId: hostId || hostName,
+      hostName: hostName || "Unknown Host",
+      employeeId,
+    });
+  };
 
   const loadReportingData = async (signal?: AbortSignal) => {
     setIsLoadingReporting(true);
@@ -340,6 +355,44 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
     const fromLogs = logs.map((l) => l.brandHandled).filter(Boolean);
     return Array.from(new Set([...brands, ...fromLogs])).sort();
   }, [brands, logs]);
+
+  const detailHostData = useMemo(() => {
+    if (!selectedDetailHost) return null;
+    const matchHost = (hostId?: string, hostName?: string) => {
+      if (selectedDetailHost.hostId && hostId && hostId === selectedDetailHost.hostId) return true;
+      return (
+        String(hostName || "").trim().toLowerCase() ===
+        String(selectedDetailHost.hostName || "").trim().toLowerCase()
+      );
+    };
+
+    const hostMeta = hosts.find((h) => matchHost(h.id, h.name));
+    const reportingSummary = reportingPerformanceByHost.find((r) =>
+      matchHost(r.hostId, r.hostName),
+    );
+    const disciplineSummary = disciplineByHost.find((d) =>
+      matchHost(d.hostId, d.hostName),
+    );
+    const matchedRows = reportingMatchedRows.filter((r) =>
+      matchHost(r.log.hostId, r.log.hostName),
+    );
+    const allHostLogs = filteredBaseLogs.filter((l) => matchHost(l.hostId, l.hostName));
+
+    return {
+      hostMeta,
+      reportingSummary,
+      disciplineSummary,
+      matchedRows,
+      allHostLogs,
+    };
+  }, [
+    selectedDetailHost,
+    hosts,
+    reportingPerformanceByHost,
+    disciplineByHost,
+    reportingMatchedRows,
+    filteredBaseLogs,
+  ]);
 
   return (
     <div className="space-y-5 animate-fadeIn">
@@ -676,10 +729,20 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                     reportingPerformanceByHost.map((row) => (
                       <tr key={row.hostId} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3 px-4">
-                          <div className="font-bold text-slate-900 whitespace-nowrap">{row.hostName}</div>
-                          {row.employeeId && (
-                            <div className="text-[10px] font-mono text-slate-400">{row.employeeId}</div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => openHostDetail(row.hostId, row.hostName, row.employeeId)}
+                            className="text-left group cursor-pointer"
+                            title="Klik untuk melihat detail performa host"
+                          >
+                            <div className="font-bold text-slate-900 group-hover:text-indigo-600 group-hover:underline whitespace-nowrap inline-flex items-center gap-1 transition-colors">
+                              <span>{row.hostName}</span>
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-500 transition-colors" />
+                            </div>
+                            {row.employeeId && (
+                              <div className="text-[10px] font-mono text-slate-400">{row.employeeId}</div>
+                            )}
+                          </button>
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           <div className="font-bold text-orange-700 font-mono">
@@ -769,7 +832,14 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                       return (
                         <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
                           <td className="py-3 px-4">
-                            <div className="font-bold text-slate-900 whitespace-nowrap">{log.hostName}</div>
+                            <button
+                              type="button"
+                              onClick={() => openHostDetail(log.hostId, log.hostName, log.employeeId)}
+                              className="font-bold text-slate-900 hover:text-indigo-600 hover:underline whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              title="Klik untuk melihat detail performa host"
+                            >
+                              <span>{log.hostName}</span>
+                            </button>
                             <div className="text-[11px] text-slate-400 whitespace-nowrap">
                               {formatShortDate(log.date)} • {log.shiftHours || "-"}
                             </div>
@@ -963,10 +1033,20 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                     checkoutPerformanceByHost.map((row) => (
                       <tr key={row.hostId} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3 px-4">
-                          <div className="font-bold text-slate-900 whitespace-nowrap">{row.hostName}</div>
-                          {row.employeeId && (
-                            <div className="text-[10px] font-mono text-slate-400">{row.employeeId}</div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => openHostDetail(row.hostId, row.hostName, row.employeeId)}
+                            className="text-left group cursor-pointer"
+                            title="Klik untuk melihat detail performa host"
+                          >
+                            <div className="font-bold text-slate-900 group-hover:text-indigo-600 group-hover:underline whitespace-nowrap inline-flex items-center gap-1 transition-colors">
+                              <span>{row.hostName}</span>
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-500 transition-colors" />
+                            </div>
+                            {row.employeeId && (
+                              <div className="text-[10px] font-mono text-slate-400">{row.employeeId}</div>
+                            )}
+                          </button>
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           <div className="font-bold text-orange-700 font-mono">
@@ -1046,7 +1126,14 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                       return (
                         <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
                           <td className="py-3 px-4">
-                            <div className="font-bold text-slate-900 whitespace-nowrap">{log.hostName}</div>
+                            <button
+                              type="button"
+                              onClick={() => openHostDetail(log.hostId, log.hostName, log.employeeId)}
+                              className="font-bold text-slate-900 hover:text-indigo-600 hover:underline whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              title="Klik untuk melihat detail performa host"
+                            >
+                              <span>{log.hostName}</span>
+                            </button>
                             <div className="text-[11px] text-slate-400 whitespace-nowrap">
                               {formatShortDate(log.date)} • {log.shiftHours}
                             </div>
@@ -1224,10 +1311,20 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                     disciplineByHost.map((row) => (
                       <tr key={row.hostId} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3 px-4">
-                          <div className="font-bold text-slate-900 whitespace-nowrap">{row.hostName}</div>
-                          {row.employeeId && (
-                            <div className="text-[10px] font-mono text-slate-400">{row.employeeId}</div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => openHostDetail(row.hostId, row.hostName, row.employeeId)}
+                            className="text-left group cursor-pointer"
+                            title="Klik untuk melihat detail performa host"
+                          >
+                            <div className="font-bold text-slate-900 group-hover:text-indigo-600 group-hover:underline whitespace-nowrap inline-flex items-center gap-1 transition-colors">
+                              <span>{row.hostName}</span>
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-500 transition-colors" />
+                            </div>
+                            {row.employeeId && (
+                              <div className="text-[10px] font-mono text-slate-400">{row.employeeId}</div>
+                            )}
+                          </button>
                         </td>
                         <td className="py-3 px-4 text-center font-mono font-bold text-slate-700">
                           {row.totalLogs}
@@ -1324,7 +1421,14 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                   {filteredBaseLogs.slice(0, 100).map((log) => (
                     <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-4 font-bold text-slate-900 whitespace-nowrap">
-                        {log.hostName}
+                        <button
+                          type="button"
+                          onClick={() => openHostDetail(log.hostId, log.hostName, log.employeeId)}
+                          className="font-bold text-slate-900 hover:text-indigo-600 hover:underline cursor-pointer transition-colors"
+                          title="Klik untuk melihat detail performa host"
+                        >
+                          {log.hostName}
+                        </button>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span className="font-semibold text-slate-700">{formatShortDate(log.date)}</span>
@@ -1378,6 +1482,23 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {selectedDetailHost && detailHostData && (
+        <HostPerformanceDetailModal
+          hostId={selectedDetailHost.hostId}
+          hostName={selectedDetailHost.hostName}
+          employeeId={selectedDetailHost.employeeId}
+          hostMeta={detailHostData.hostMeta}
+          dateStart={dateStart}
+          dateEnd={dateEnd}
+          reportingSummary={detailHostData.reportingSummary}
+          disciplineSummary={detailHostData.disciplineSummary}
+          matchedRows={detailHostData.matchedRows}
+          allHostLogs={detailHostData.allHostLogs}
+          onClose={() => setSelectedDetailHost(null)}
+          onOpenCheckoutDetail={onOpenCheckoutDetail}
+          onOpenAttendancePhoto={onOpenAttendancePhoto}
+        />
       )}
     </div>
   );
