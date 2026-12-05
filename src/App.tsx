@@ -12144,50 +12144,9 @@ export default function App() {
                             </div>
                           )}
 
-                          {/* Bottom: Status Pills */}
+                          {/* Bottom: Check-In / Check-Out Session Filter Pills */}
                           <div className="hidden md:flex items-center justify-between px-4 py-3 bg-white overflow-x-auto scrollbar-hide">
-                            <div className="flex items-center gap-2" id="database_pill_filters">
-                              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1">Status:</span>
-                              {[
-                                { id: "All", label: "Semua Log", color: "bg-slate-400", activeBg: "bg-slate-900 text-white shadow-xs ring-1 ring-slate-900", activeCount: "bg-white/20 text-white" },
-                                { id: "Present", label: "Hadir", statusChoice: "Present", color: "bg-emerald-500", activeBg: "bg-emerald-50 text-emerald-800 border-emerald-300 ring-1 ring-emerald-500/30", activeCount: "bg-emerald-200/60 text-emerald-900" },
-                                { id: "Late", label: "Terlambat", statusChoice: "Late", color: "bg-amber-500", activeBg: "bg-amber-50 text-amber-800 border-amber-300 ring-1 ring-amber-500/30", activeCount: "bg-amber-200/60 text-amber-900" },
-                                { id: "Absent", label: "Alpa / Mangkir", statusChoice: "Absent", color: "bg-rose-500", activeBg: "bg-rose-50 text-rose-800 border-rose-300 ring-1 ring-rose-500/30", activeCount: "bg-rose-200/60 text-rose-900" },
-                                { id: "Excused", label: "Izin / Sakit", statusChoice: "Excused", color: "bg-blue-500", activeBg: "bg-blue-50 text-blue-800 border-blue-300 ring-1 ring-blue-500/30", activeCount: "bg-blue-200/60 text-blue-900" },
-                              ].map((pill) => {
-                                const isPillActive = dbStatusFilter === pill.id;
-                                const count = pill.id === "All"
-                                  ? dbActiveBaseLogs.length
-                                  : pill.id === "Absent"
-                                    ? dbActiveBaseLogs.filter((l) => l.status !== "Present" && l.status !== "Late" && l.status !== "Excused").length
-                                    : dbActiveBaseLogs.filter((l) => l.status === pill.statusChoice).length;
-
-                                return (
-                                  <button
-                                    type="button"
-                                    key={pill.id}
-                                    onClick={() => {
-                                      setDbStatusFilter(pill.id as any);
-                                      setSelectedLogIds([]);
-                                    }}
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer select-none border ${
-                                      isPillActive
-                                        ? pill.activeBg
-                                        : "text-slate-600 bg-slate-50 hover:bg-slate-100/80 border-slate-200/70"
-                                    }`}
-                                  >
-                                    {!isPillActive && <div className={`w-1.5 h-1.5 rounded-full ${pill.color}`} />}
-                                    <span>{pill.label}</span>
-                                    <span className={`px-1.5 py-0.2 rounded-md font-mono text-[10px] font-bold ${isPillActive ? pill.activeCount : "bg-white border border-slate-200 text-slate-500"}`}>
-                                      {count}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-
-                            {/* Check-In / Check-Out Session Filter Pills */}
-                            <div className="flex items-center gap-1.5 ml-4 shrink-0" id="database_check_state_filters">
+                            <div className="flex items-center gap-1.5 shrink-0" id="database_check_state_filters">
                               <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1">Sesi:</span>
                               {[
                                 { id: "All" as const, label: "Semua" },
