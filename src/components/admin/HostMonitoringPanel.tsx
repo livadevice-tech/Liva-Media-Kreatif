@@ -394,6 +394,43 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
     filteredBaseLogs,
   ]);
 
+  const availableDetailHosts = useMemo(() => {
+    const map = new Map<string, { hostId: string; hostName: string; employeeId?: string }>();
+    for (const r of reportingPerformanceByHost) {
+      map.set(r.hostId, { hostId: r.hostId, hostName: r.hostName, employeeId: r.employeeId });
+    }
+    for (const d of disciplineByHost) {
+      if (!map.has(d.hostId)) {
+        map.set(d.hostId, { hostId: d.hostId, hostName: d.hostName, employeeId: d.employeeId });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.hostName.localeCompare(b.hostName));
+  }, [reportingPerformanceByHost, disciplineByHost]);
+
+  if (selectedDetailHost && detailHostData) {
+    return (
+      <HostPerformanceDetailModal
+        hostId={selectedDetailHost.hostId}
+        hostName={selectedDetailHost.hostName}
+        employeeId={selectedDetailHost.employeeId}
+        hostMeta={detailHostData.hostMeta}
+        availableHosts={availableDetailHosts}
+        onSelectHost={(nextHost) => setSelectedDetailHost(nextHost)}
+        dateStart={dateStart}
+        dateEnd={dateEnd}
+        onChangeDateStart={setDateStart}
+        onChangeDateEnd={setDateEnd}
+        reportingSummary={detailHostData.reportingSummary}
+        disciplineSummary={detailHostData.disciplineSummary}
+        matchedRows={detailHostData.matchedRows}
+        allHostLogs={detailHostData.allHostLogs}
+        onBack={() => setSelectedDetailHost(null)}
+        onOpenCheckoutDetail={onOpenCheckoutDetail}
+        onOpenAttendancePhoto={onOpenAttendancePhoto}
+      />
+    );
+  }
+
   return (
     <div className="space-y-5 animate-fadeIn">
       {/* Header & Main Sub-Tab Switcher */}
@@ -1482,23 +1519,6 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
             </div>
           </div>
         </div>
-      )}
-      {selectedDetailHost && detailHostData && (
-        <HostPerformanceDetailModal
-          hostId={selectedDetailHost.hostId}
-          hostName={selectedDetailHost.hostName}
-          employeeId={selectedDetailHost.employeeId}
-          hostMeta={detailHostData.hostMeta}
-          dateStart={dateStart}
-          dateEnd={dateEnd}
-          reportingSummary={detailHostData.reportingSummary}
-          disciplineSummary={detailHostData.disciplineSummary}
-          matchedRows={detailHostData.matchedRows}
-          allHostLogs={detailHostData.allHostLogs}
-          onClose={() => setSelectedDetailHost(null)}
-          onOpenCheckoutDetail={onOpenCheckoutDetail}
-          onOpenAttendancePhoto={onOpenAttendancePhoto}
-        />
       )}
     </div>
   );
