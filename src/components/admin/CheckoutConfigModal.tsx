@@ -8,7 +8,9 @@ import {
   Check,
   RotateCcw,
   Loader2,
-  GripVertical,
+  Pencil,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import {
   type CheckoutFieldConfig,
@@ -29,8 +31,38 @@ const FIELD_TYPE_LABELS: Record<CheckoutFieldType, string> = {
   number: "Angka / Numerik",
   text: "Teks Singkat",
   textarea: "Catatan Panjang",
+  select: "Pilihan Dropdown",
   photo: "Upload Foto / Screenshot",
 };
+
+interface FieldDraft {
+  label: string;
+  type: CheckoutFieldType;
+  unit: string;
+  placeholder: string;
+  optionsText: string;
+  enabled: boolean;
+  required: boolean;
+}
+
+function parseOptionsInput(raw: string): string[] {
+  return raw
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function createEmptyDraft(): FieldDraft {
+  return {
+    label: "",
+    type: "text",
+    unit: "",
+    placeholder: "",
+    optionsText: "",
+    enabled: true,
+    required: false,
+  };
+}
 
 export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
   isOpen,
@@ -39,19 +71,19 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
   onSaveConfig,
 }) => {
   const [fields, setFields] = useState<CheckoutFieldConfig[]>([]);
-  const [newLabel, setNewLabel] = useState("");
-  const [newType, setNewType] = useState<CheckoutFieldType>("text");
-  const [newUnit, setNewUnit] = useState("");
-  const [newRequired, setNewRequired] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<FieldDraft>(createEmptyDraft());
+  const [newDraft, setNewDraft] = useState<FieldDraft>(createEmptyDraft());
+  const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
-      setFields(config.fields.map((f) => ({ ...f })));
-      setNewLabel("");
-      setNewType("text");
-      setNewUnit("");
-      setNewRequired(false);
+      setFields(config.fields.map((f) => ({ ...f, options: f.options ? [...f.options] : undefined })));
+      setEditingId(null);
+      setEditDraft(createEmptyDraft());
+      setNewDraft(createEmptyDraft());
+      setFormError(null);
     }
   }, [isOpen, config]);
 
@@ -71,45 +103,146 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
     );
   };
 
-  const handleLabelChange = (id: string, label: string) => {
-    setFields((prev) => prev.map((f) => (f.id === id ? { ...f, label } : f)));
+  const handleMoveField = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= fields.length) return;
+    setFields((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
   };
 
-  const handleAddCustomField = () => {
-    const trimmed = newLabel.trim();
-    if (!trimmed) return;
+  const handleStartEdit = (field: CheckoutFieldConfig) => {
+    setFormError(null);
+    setEditingId(field.id);
+    setEditDraft({
+      label: field.label,
+      type: field.type,
+      unit: field.unit || "",
+      placeholder: field.placeholder || "",
+      optionsText: (field.options || []).join(", "),
+      enabled: field.enabled,
+      required: field.required,
+    });
+  };
+
+  const applyDraftToFields = (
+    list: CheckoutFieldConfig[],
+    id: string,
+  ): { next: CheckoutFieldConfig[] | null; error?: string } => {
+    const trimmed = editDraft.label.trim();
+    if (!trimmed) {
+      return { next: null, error: "Nama field tidak boleh kosong." };
+    }
+    const parsedOptions = editDraft.type === "select" ? parseOptionsInput(editDraft.optionsText) : [];
+    if (editDraft.type === "select" && parsedOptions.length === 0) {
+      return {
+        next: null,
+        error: "Masukkan minimal 1 opsi pilihan untuk tipe Pilihan Dropdown.",
+      };
+    }
+
+    const next = list.map((f) =>
+      f.id === id
+        ? {
+            ...f,
+            label: trimmed,
+            type: editDraft.type,
+            unit:
+              editDraft.type === "photo" || editDraft.type === "select"
+                ? undefined
+                : editDraft.unit.trim() || (editDraft.type === "currency" ? "Rp" : undefined),
+            placeholder: editDraft.placeholder.trim() || undefined,
+            options: editDraft.type === "select" ? parsedOptions : undefined,
+            enabled: editDraft.enabled,
+            required: editDraft.enabled ? editDraft.required : false,
+          }
+        : f,
+    );
+    return { next };
+  };
+
+  const handleCommitEdit = (id: string) => {
+    const res = applyDraftToFields(fields, id);
+    if (!res.next) {
+      setFormError(res.error || "Data field tidak valid.");
+      return;
+    }
+    setFields(res.next);
+    setEditingId(null);
+    setFormError(null);
+  };
+
+  const handleAddField = () => {
+    const trimmed = newDraft.label.trim();
+    if (!trimmed) {
+      setFormError("Nama field baru wajib diisi.");
+      return;
+    }
+    const parsedOptions = newDraft.type === "select" ? parseOptionsInput(newDraft.optionsText) : [];
+    if (newDraft.type === "select" && parsedOptions.length === 0) {
+      setFormError("Masukkan minimal 1 opsi pilihan (pisahkan dengan koma) untuk Pilihan Dropdown.");
+      return;
+    }
+
     const slug = trimmed
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_|_$/g, "");
-    const uniqueKey = fields.some((f) => f.key === slug) ? `${slug}_${Date.now().toString().slice(-3)}` : slug || `custom_${Date.now()}`;
+    const uniqueKey = fields.some((f) => f.key === slug)
+      ? `${slug}_${Date.now().toString().slice(-3)}`
+      : slug || `custom_${Date.now()}`;
 
     const created: CheckoutFieldConfig = {
       id: `custom_${Date.now()}`,
       key: uniqueKey,
       label: trimmed,
-      type: newType,
-      unit: newUnit.trim() || (newType === "currency" ? "Rp" : undefined),
-      placeholder: `Masukkan ${trimmed.toLowerCase()}...`,
+      type: newDraft.type,
+      unit:
+        newDraft.type === "photo" || newDraft.type === "select"
+          ? undefined
+          : newDraft.unit.trim() || (newDraft.type === "currency" ? "Rp" : undefined),
+      placeholder: newDraft.placeholder.trim() || `Masukkan ${trimmed.toLowerCase()}...`,
+      options: newDraft.type === "select" ? parsedOptions : undefined,
       enabled: true,
-      required: newRequired,
+      required: newDraft.required,
       builtin: false,
     };
     setFields((prev) => [...prev, created]);
-    setNewLabel("");
-    setNewUnit("");
-    setNewRequired(false);
+    setNewDraft(createEmptyDraft());
+    setFormError(null);
   };
 
   const handleDeleteField = (id: string) => {
+    if (editingId === id) {
+      setEditingId(null);
+    }
     setFields((prev) => prev.filter((f) => f.id !== id));
+    setFormError(null);
   };
 
   const handleSave = async () => {
+    let fieldsToSave = fields;
+    if (editingId) {
+      const res = applyDraftToFields(fields, editingId);
+      if (!res.next) {
+        setFormError(res.error || "Data field yang sedang diedit tidak valid.");
+        return;
+      }
+      fieldsToSave = res.next;
+      setFields(fieldsToSave);
+      setEditingId(null);
+    }
+    if (fieldsToSave.length === 0) {
+      setFormError("Minimal harus ada 1 field pada form checkout (atau klik Reset Default).");
+      return;
+    }
     setIsSaving(true);
     try {
       await onSaveConfig({
-        fields,
+        fields: fieldsToSave,
         updatedAt: new Date().toISOString(),
       });
       onClose();
@@ -138,7 +271,7 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
                 Pengaturan Form Absen Checkout Host
               </h3>
               <p className="text-[11px] text-slate-500">
-                Atur data apa saja yang wajib atau opsional diisi oleh Host saat melakukan Absen Checkout.
+                Tambah, ubah, atur urutan, atau hapus field yang diisi oleh Host saat Absen Checkout.
               </p>
             </div>
           </div>
@@ -151,85 +284,303 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
           </button>
         </div>
 
-        {/* Field List */}
+        {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4 custom-scrollbar">
-          <div className="space-y-2.5">
-            {fields.map((field) => (
-              <div
-                key={field.id}
-                className={`p-3 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                  field.enabled
-                    ? "bg-white border-indigo-200/80 shadow-2xs"
-                    : "bg-slate-50/70 border-slate-200/70 opacity-70"
-                }`}
+          {formError && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center justify-between gap-2">
+              <span>{formError}</span>
+              <button
+                type="button"
+                onClick={() => setFormError(null)}
+                className="text-rose-500 hover:text-rose-700 cursor-pointer"
               >
-                <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                  <GripVertical className="w-4 h-4 text-slate-300 shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <input
-                      type="text"
-                      value={field.label}
-                      onChange={(e) => handleLabelChange(field.id, e.target.value)}
-                      className="w-full text-xs font-bold text-slate-800 bg-transparent border-b border-transparent focus:border-indigo-400 focus:outline-none py-0.5"
-                    />
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-[10px] font-semibold text-slate-400">
-                        {FIELD_TYPE_LABELS[field.type]}
-                      </span>
-                      {field.unit && (
-                        <span className="text-[10px] font-mono bg-slate-100 text-slate-500 px-1.5 rounded">
-                          {field.unit}
-                        </span>
-                      )}
-                      {!field.builtin && (
-                        <span className="text-[9px] font-bold text-purple-600 bg-purple-50 border border-purple-100 px-1.5 rounded">
-                          Custom
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
-                <div className="flex items-center gap-2 shrink-0 justify-end">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleEnabled(field.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+          {/* Field List */}
+          <div className="space-y-2.5">
+            {fields.length === 0 ? (
+              <div className="p-6 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 text-center text-xs text-slate-500">
+                Belum ada field checkout. Tambahkan field baru di bawah atau klik{" "}
+                <strong className="text-slate-700">Reset Default</strong>.
+              </div>
+            ) : (
+              fields.map((field, idx) => {
+                const isEditing = editingId === field.id;
+
+                if (isEditing) {
+                  return (
+                    <div
+                      key={field.id}
+                      className="p-4 rounded-xl border-2 border-indigo-400 bg-indigo-50/30 space-y-3 shadow-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-black uppercase tracking-wider text-indigo-700">
+                          Edit Field Checkout
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          key: {field.key}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                            Nama / Label Field
+                          </label>
+                          <input
+                            type="text"
+                            value={editDraft.label}
+                            onChange={(e) =>
+                              setEditDraft((prev) => ({ ...prev, label: e.target.value }))
+                            }
+                            placeholder="Contoh: GMV / Omset Live"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                            Tipe Input
+                          </label>
+                          <select
+                            value={editDraft.type}
+                            onChange={(e) =>
+                              setEditDraft((prev) => ({
+                                ...prev,
+                                type: e.target.value as CheckoutFieldType,
+                              }))
+                            }
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500"
+                          >
+                            {Object.entries(FIELD_TYPE_LABELS).map(([k, label]) => (
+                              <option key={k} value={k}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {editDraft.type !== "photo" && editDraft.type !== "select" && (
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                              Satuan (Opsional)
+                            </label>
+                            <input
+                              type="text"
+                              value={editDraft.unit}
+                              onChange={(e) =>
+                                setEditDraft((prev) => ({ ...prev, unit: e.target.value }))
+                              }
+                              placeholder="Contoh: Rp, Jam, Order, %"
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                            />
+                          </div>
+                        )}
+
+                        <div
+                          className={
+                            editDraft.type === "photo" || editDraft.type === "select"
+                              ? "sm:col-span-2"
+                              : ""
+                          }
+                        >
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                            Placeholder / Petunjuk Pengisian
+                          </label>
+                          <input
+                            type="text"
+                            value={editDraft.placeholder}
+                            onChange={(e) =>
+                              setEditDraft((prev) => ({ ...prev, placeholder: e.target.value }))
+                            }
+                            placeholder="Contoh: Masukkan angka total GMV..."
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                          />
+                        </div>
+
+                        {editDraft.type === "select" && (
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                              Daftar Pilihan (pisahkan dengan koma)
+                            </label>
+                            <input
+                              type="text"
+                              value={editDraft.optionsText}
+                              onChange={(e) =>
+                                setEditDraft((prev) => ({ ...prev, optionsText: e.target.value }))
+                              }
+                              placeholder="Contoh: Aman, Shadowban, Pelanggaran Ringan"
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="flex items-center gap-4">
+                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={editDraft.enabled}
+                              onChange={(e) =>
+                                setEditDraft((prev) => ({
+                                  ...prev,
+                                  enabled: e.target.checked,
+                                  required: e.target.checked ? prev.required : false,
+                                }))
+                              }
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <span>Aktif</span>
+                          </label>
+                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={editDraft.required}
+                              disabled={!editDraft.enabled}
+                              onChange={(e) =>
+                                setEditDraft((prev) => ({ ...prev, required: e.target.checked }))
+                              }
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-40"
+                            />
+                            <span>Wajib diisi</span>
+                          </label>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingId(null);
+                              setFormError(null);
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCommitEdit(field.id)}
+                            className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Simpan Field</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={field.id}
+                    className={`p-3 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                       field.enabled
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        : "bg-slate-100 text-slate-500 border-slate-200"
+                        ? "bg-white border-indigo-200/80 shadow-2xs"
+                        : "bg-slate-50/70 border-slate-200/70 opacity-70"
                     }`}
                   >
-                    {field.enabled ? "Aktif" : "Nonaktif"}
-                  </button>
+                    <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                      <div className="flex flex-col gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleMoveField(idx, -1)}
+                          disabled={idx === 0}
+                          title="Pindah ke atas"
+                          className="p-0.5 rounded text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 disabled:opacity-25 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMoveField(idx, 1)}
+                          disabled={idx === fields.length - 1}
+                          title="Pindah ke bawah"
+                          className="p-0.5 rounded text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 disabled:opacity-25 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                      </div>
 
-                  {field.enabled && (
-                    <button
-                      type="button"
-                      onClick={() => handleToggleRequired(field.id)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                        field.required
-                          ? "bg-amber-50 text-amber-700 border-amber-200"
-                          : "bg-white text-slate-500 border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      {field.required ? "Wajib" : "Opsional"}
-                    </button>
-                  )}
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs font-bold text-slate-800 truncate">
+                          {field.label}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            {FIELD_TYPE_LABELS[field.type]}
+                          </span>
+                          {field.unit && (
+                            <span className="text-[10px] font-mono bg-slate-100 text-slate-500 px-1.5 rounded">
+                              {field.unit}
+                            </span>
+                          )}
+                          {field.type === "select" && field.options && field.options.length > 0 && (
+                            <span className="text-[10px] bg-indigo-50 text-indigo-600 px-1.5 rounded font-semibold truncate max-w-[200px]">
+                              {field.options.join(" / ")}
+                            </span>
+                          )}
+                          {!field.builtin && (
+                            <span className="text-[9px] font-bold text-purple-600 bg-purple-50 border border-purple-100 px-1.5 rounded">
+                              Custom
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
 
-                  {!field.builtin && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteField(field.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                      title="Hapus field custom"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
+                    <div className="flex items-center gap-1.5 shrink-0 justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleEnabled(field.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                          field.enabled
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-slate-100 text-slate-500 border-slate-200"
+                        }`}
+                      >
+                        {field.enabled ? "Aktif" : "Nonaktif"}
+                      </button>
+
+                      {field.enabled && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleRequired(field.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                            field.required
+                              ? "bg-amber-50 text-amber-700 border-amber-200"
+                              : "bg-white text-slate-500 border-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          {field.required ? "Wajib" : "Opsional"}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleStartEdit(field)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+                        title="Edit field ini"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteField(field.id)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        title="Hapus field ini"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
 
           {/* Add New Custom Field Box */}
@@ -240,14 +591,19 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <input
                 type="text"
-                value={newLabel}
-                onChange={(e) => setNewLabel(e.target.value)}
+                value={newDraft.label}
+                onChange={(e) => setNewDraft((prev) => ({ ...prev, label: e.target.value }))}
                 placeholder="Nama field (cth: Peak Viewers)"
                 className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
               />
               <select
-                value={newType}
-                onChange={(e) => setNewType(e.target.value as CheckoutFieldType)}
+                value={newDraft.type}
+                onChange={(e) =>
+                  setNewDraft((prev) => ({
+                    ...prev,
+                    type: e.target.value as CheckoutFieldType,
+                  }))
+                }
                 className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500"
               >
                 {Object.entries(FIELD_TYPE_LABELS).map(([k, label]) => (
@@ -256,28 +612,65 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
                   </option>
                 ))}
               </select>
+              {newDraft.type === "select" ? (
+                <input
+                  type="text"
+                  value={newDraft.optionsText}
+                  onChange={(e) =>
+                    setNewDraft((prev) => ({ ...prev, optionsText: e.target.value }))
+                  }
+                  placeholder="Opsi pisah koma (cth: Aman, Shadowban)"
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                />
+              ) : newDraft.type !== "photo" ? (
+                <input
+                  type="text"
+                  value={newDraft.unit}
+                  onChange={(e) => setNewDraft((prev) => ({ ...prev, unit: e.target.value }))}
+                  placeholder="Satuan opsional (cth: %, Klik)"
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                />
+              ) : (
+                <input
+                  type="text"
+                  value={newDraft.placeholder}
+                  onChange={(e) =>
+                    setNewDraft((prev) => ({ ...prev, placeholder: e.target.value }))
+                  }
+                  placeholder="Petunjuk upload (opsional)"
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                />
+              )}
+            </div>
+
+            {newDraft.type !== "photo" && (
               <input
                 type="text"
-                value={newUnit}
-                onChange={(e) => setNewUnit(e.target.value)}
-                placeholder="Satuan opsional (cth: %, Klik)"
-                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                value={newDraft.placeholder}
+                onChange={(e) =>
+                  setNewDraft((prev) => ({ ...prev, placeholder: e.target.value }))
+                }
+                placeholder="Placeholder / petunjuk pengisian untuk Host (opsional)..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
               />
-            </div>
+            )}
+
             <div className="flex items-center justify-between">
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={newRequired}
-                  onChange={(e) => setNewRequired(e.target.checked)}
+                  checked={newDraft.required}
+                  onChange={(e) =>
+                    setNewDraft((prev) => ({ ...prev, required: e.target.checked }))
+                  }
                   className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                 />
                 <span>Wajib diisi oleh Host</span>
               </label>
               <button
                 type="button"
-                onClick={handleAddCustomField}
-                disabled={!newLabel.trim()}
+                onClick={handleAddField}
+                disabled={!newDraft.label.trim()}
                 className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -291,7 +684,11 @@ export const CheckoutConfigModal: React.FC<CheckoutConfigModalProps> = ({
         <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setFields(DEFAULT_CHECKOUT_FIELDS.map((f) => ({ ...f })))}
+            onClick={() => {
+              setEditingId(null);
+              setFormError(null);
+              setFields(DEFAULT_CHECKOUT_FIELDS.map((f) => ({ ...f })));
+            }}
             className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />

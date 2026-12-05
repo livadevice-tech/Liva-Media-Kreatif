@@ -1,4 +1,4 @@
-export type CheckoutFieldType = "currency" | "number" | "text" | "textarea" | "photo";
+export type CheckoutFieldType = "currency" | "number" | "text" | "textarea" | "select" | "photo";
 
 export interface CheckoutFieldConfig {
   id: string;
@@ -7,6 +7,7 @@ export interface CheckoutFieldConfig {
   type: CheckoutFieldType;
   placeholder?: string;
   unit?: string;
+  options?: string[];
   enabled: boolean;
   required: boolean;
   builtin?: boolean;
@@ -101,19 +102,31 @@ export function normalizeCheckoutConfig(raw: unknown): CheckoutFormConfig {
 
   const sanitized: CheckoutFieldConfig[] = obj.fields
     .filter((f): f is CheckoutFieldConfig => Boolean(f && typeof f === "object" && f.key && f.label))
-    .map((f, idx) => ({
-      id: String(f.id || `field_${f.key}_${idx}`),
-      key: String(f.key).trim(),
-      label: String(f.label).trim(),
-      type: (["currency", "number", "text", "textarea", "photo"].includes(f.type)
-        ? f.type
-        : "text") as CheckoutFieldType,
-      placeholder: f.placeholder ? String(f.placeholder) : undefined,
-      unit: f.unit ? String(f.unit) : undefined,
-      enabled: Boolean(f.enabled),
-      required: Boolean(f.required),
-      builtin: Boolean(f.builtin),
-    }));
+    .map((f, idx) => {
+      const normalizedType = (
+        ["currency", "number", "text", "textarea", "select", "photo"].includes(f.type)
+          ? f.type
+          : "text"
+      ) as CheckoutFieldType;
+      const normalizedOptions = Array.isArray(f.options)
+        ? f.options.map((opt) => String(opt).trim()).filter(Boolean)
+        : undefined;
+      return {
+        id: String(f.id || `field_${f.key}_${idx}`),
+        key: String(f.key).trim(),
+        label: String(f.label).trim(),
+        type: normalizedType,
+        placeholder: f.placeholder ? String(f.placeholder).trim() : undefined,
+        unit: f.unit ? String(f.unit).trim() : undefined,
+        options:
+          normalizedType === "select" && normalizedOptions && normalizedOptions.length > 0
+            ? normalizedOptions
+            : undefined,
+        enabled: Boolean(f.enabled),
+        required: Boolean(f.required),
+        builtin: Boolean(f.builtin),
+      };
+    });
 
   if (sanitized.length === 0) {
     return { fields: DEFAULT_CHECKOUT_FIELDS.map((f) => ({ ...f })) };

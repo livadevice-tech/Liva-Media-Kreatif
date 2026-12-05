@@ -278,6 +278,35 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
                 );
               }
 
+              if (field.type === "select") {
+                const options = field.options || [];
+                return (
+                  <div key={field.id} className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      {field.label}
+                      {field.required && <span className="text-rose-500 ml-1">*</span>}
+                    </label>
+                    <select
+                      required={field.required}
+                      value={values[field.key] || ""}
+                      onChange={(e) =>
+                        setValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:border-indigo-500 focus:outline-none text-xs font-bold text-slate-800"
+                    >
+                      <option value="">
+                        {field.placeholder || `Pilih ${field.label.toLowerCase()}...`}
+                      </option>
+                      {options.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              }
+
               if (field.type === "currency") {
                 return (
                   <div key={field.id} className="space-y-1.5">

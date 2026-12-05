@@ -19,12 +19,22 @@ test("normalizeCheckoutConfig returns defaults for null/empty input and preserve
     fields: [
       { id: "f1", key: "gmv", label: "Total GMV Live", type: "currency", enabled: true, required: true, builtin: true },
       { id: "f2", key: "custom_voucher", label: "Voucher Terpakai", type: "number", enabled: true, required: false },
+      { id: "f3", key: "kondisi_akun", label: "Kondisi Akun", type: "select", options: ["Aman", "Shadowban"], enabled: true, required: true },
     ],
   });
-  assert.equal(custom.fields.length, 2);
+  assert.equal(custom.fields.length, 3);
   assert.equal(custom.fields[0].label, "Total GMV Live");
   assert.equal(custom.fields[1].key, "custom_voucher");
   assert.equal(custom.fields[1].builtin, false);
+  assert.deepEqual(custom.fields[2].options, ["Aman", "Shadowban"]);
+  assert.match(
+    validateCheckoutSubmission(custom, { gmv: 500000 }, null) || "",
+    /Kondisi Akun/i,
+  );
+  assert.equal(
+    validateCheckoutSubmission(custom, { gmv: 500000, kondisi_akun: "Aman" }, null),
+    null,
+  );
 });
 
 test("validateCheckoutSubmission enforces enabled required fields including photo and custom fields", () => {
