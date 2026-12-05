@@ -9,6 +9,7 @@ import {
   Loader2,
   AlertCircle,
   Trash2,
+  Plus,
 } from "lucide-react";
 import type { AttendanceLog } from "../../types";
 import {
@@ -26,11 +27,12 @@ interface HostCheckoutModalProps {
     logId: string,
     payload: {
       checkOutTime: string;
-      checkoutData: Record<string, string | number>;
+      checkoutData: Record<string, string | number | string[]>;
       revenueGenerated?: number;
       liveDuration?: number;
       orders?: number;
       checkoutProofImage?: string;
+      checkoutPhotosByField?: Record<string, string[]>;
     },
   ) => Promise<void>;
 }
@@ -49,7 +51,7 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
   onSubmitCheckout,
 }) => {
   const [values, setValues] = useState<Record<string, string>>({});
-  const [checkoutPhoto, setCheckoutPhoto] = useState<string | null>(null);
+  const [photosByField, setPhotosByField] = useState<Record<string, string[]>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -58,12 +60,23 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
   useEffect(() => {
     if (!isOpen || !log) return;
     setErrorMsg(null);
-    setCheckoutPhoto(null);
 
     const initial: Record<string, string> = {};
+    const initialPhotos: Record<string, string[]> = {};
     const suggestedHours = estimateElapsedHours(log.checkInTime);
     for (const field of config.fields) {
-      if (!field.enabled || field.type === "photo") continue;
+      if (!field.enabled) continue;
+      if (field.type === "photo") {
+        const existingPhotoVal = log.checkoutData?.[field.key];
+        if (Array.isArray(existingPhotoVal)) {
+          initialPhotos[field.key] = existingPhotoVal.filter((x): x is string => typeof x === "string" && x.trim().length > 0);
+        } else if (typeof existingPhotoVal === "string" && existingPhotoVal.trim()) {
+          initialPhotos[field.key] = [existingPhotoVal];
+        } else {
+          initialPhotos[field.key] = [];
+        }
+        continue;
+      }
       if (log.checkoutData && log.checkoutData[field.key] !== undefined) {
         const existingVal = String(log.checkoutData[field.key]);
         initial[field.key] =
@@ -74,39 +87,91 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
         initial[field.key] = "";
       }
     }
+    // Backward compatibility: if a single legacy checkoutProofUrl exists and first photo field is empty
+    const firstPhotoField = config.fields.find((f) => f.enabled && f.type === "photo");
+    if (
+      firstPhotoField &&
+      (initialPhotos[firstPhotoField.key]?.length || 0) === 0 &&
+      (log.checkoutProofUrl || log.checkoutProofImage)
+    ) {
+      initialPhotos[firstPhotoField.key] = [log.checkoutProofUrl || log.checkoutProofImage || ""].filter(Boolean);
+    }
     setValues(initial);
+    setPhotosByField(initialPhotos);
   }, [isOpen, log, config]);
 
   if (!isOpen || !log) return null;
 
-  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setErrorMsg("Harap pilih file gambar (PNG, JPG, WEBP).");
-      return;
-    }
-    if (file.size > 8 * 1024 * 1024) {
-      setErrorMsg("Ukuran foto maksimal 8MB.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxW = 1200;
-        const scale = img.width > maxW ? maxW / img.width : 1;
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return;
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        setCheckoutPhoto(canvas.toDataURL("image/jpeg", 0.82));
+  const compressImageFile = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("File gambar tidak valid."));
+        img.onload = () => {
+          const maxW = 1200;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return reject(new Error("Gagal memproses gambar."));
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.8));
+        };
+        img.src = String(reader.result || "");
       };
-      img.src = String(reader.result || "");
-    };
-    reader.readAsDataURL(file);
+      reader.readAsDataURL(file);
+    });
+
+  const handlePhotoSelect = async (fieldKey: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList) as File[];
+    e.target.value = "";
+
+    const existingCount = (photosByField[fieldKey] || []).length;
+    const maxPhotos = 10;
+    const remainingSlots = Math.max(0, maxPhotos - existingCount);
+    if (remainingSlots === 0) {
+      setErrorMsg(`Maksimal ${maxPhotos} gambar untuk setiap input foto.`);
+      return;
+    }
+
+    const acceptedFiles = files.slice(0, remainingSlots);
+    const compressed: string[] = [];
+    for (const file of acceptedFiles) {
+      if (!file.type.startsWith("image/")) {
+        setErrorMsg("Harap pilih file gambar (PNG, JPG, WEBP).");
+        continue;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        setErrorMsg("Ukuran per foto maksimal 10MB.");
+        continue;
+      }
+      try {
+        const dataUrl = await compressImageFile(file);
+        compressed.push(dataUrl);
+      } catch (err: any) {
+        setErrorMsg(err?.message || "Gagal memproses salah satu gambar.");
+      }
+    }
+
+    if (compressed.length > 0) {
+      setErrorMsg(null);
+      setPhotosByField((prev) => ({
+        ...prev,
+        [fieldKey]: [...(prev[fieldKey] || []), ...compressed],
+      }));
+    }
+  };
+
+  const handleRemovePhoto = (fieldKey: string, index: number) => {
+    setPhotosByField((prev) => ({
+      ...prev,
+      [fieldKey]: (prev[fieldKey] || []).filter((_, i) => i !== index),
+    }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -114,7 +179,7 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
     setErrorMsg(null);
 
     // Prepare raw values for validation & submission
-    const normalizedValues: Record<string, string | number> = {};
+    const normalizedValues: Record<string, string | number | string[]> = {};
     for (const field of activeFields) {
       if (field.type === "photo") continue;
       const raw = (values[field.key] || "").trim();
@@ -130,7 +195,7 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
       }
     }
 
-    const validationError = validateCheckoutSubmission(config, normalizedValues, checkoutPhoto);
+    const validationError = validateCheckoutSubmission(config, normalizedValues, photosByField);
     if (validationError) {
       setErrorMsg(validationError);
       return;
@@ -139,6 +204,9 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
     const checkOutTime = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+    const allUploadedPhotos = (Object.values(photosByField) as string[][]).flat();
+    const firstNewBase64Photo = allUploadedPhotos.find((p) => p.startsWith("data:image/"));
 
     setIsSubmitting(true);
     try {
@@ -153,7 +221,9 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
             : undefined,
         orders:
           typeof normalizedValues.orders === "number" ? normalizedValues.orders : undefined,
-        checkoutProofImage: checkoutPhoto || undefined,
+        checkoutProofImage: firstNewBase64Photo || undefined,
+        checkoutPhotosByField:
+          allUploadedPhotos.length > 0 ? photosByField : undefined,
       });
       onClose();
     } catch (err: any) {
@@ -214,43 +284,75 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
           ) : (
             activeFields.map((field) => {
               if (field.type === "photo") {
+                const fieldPhotos = photosByField[field.key] || [];
                 return (
-                  <div key={field.id} className="space-y-1.5">
-                    <label className="block text-xs font-bold text-slate-700">
-                      {field.label}
-                      {field.required && <span className="text-rose-500 ml-1">*</span>}
-                    </label>
-                    {!checkoutPhoto ? (
+                  <div key={field.id} className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-bold text-slate-700">
+                        {field.label}
+                        {field.required && <span className="text-rose-500 ml-1">*</span>}
+                      </label>
+                      {fieldPhotos.length > 0 && (
+                        <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">
+                          {fieldPhotos.length} / 10 Foto
+                        </span>
+                      )}
+                    </div>
+
+                    {fieldPhotos.length === 0 ? (
                       <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 hover:bg-indigo-50/40 hover:border-indigo-300 p-4 text-center cursor-pointer transition-colors">
                         <Camera className="w-6 h-6 text-indigo-500 mb-1.5" />
                         <span className="text-xs font-bold text-slate-700">
                           Ambil / Pilih Foto Bukti Checkout
                         </span>
                         <span className="text-[10px] text-slate-400 mt-0.5">
-                          {field.placeholder || "Screenshot ringkasan GMV / akhir live"}
+                          {field.placeholder || "Bisa pilih lebih dari 1 foto sekaligus (maks 10 foto)"}
                         </span>
                         <input
                           type="file"
                           accept="image/*"
-                          onChange={handlePhotoSelect}
+                          multiple
+                          onChange={(e) => handlePhotoSelect(field.key, e)}
                           className="hidden"
                         />
                       </label>
                     ) : (
-                      <div className="relative rounded-xl border border-slate-200 overflow-hidden bg-slate-50 p-2 flex items-center justify-between gap-3">
-                        <img
-                          src={checkoutPhoto}
-                          alt="Bukti Checkout"
-                          className="h-24 w-auto rounded-lg object-cover border border-slate-200"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setCheckoutPhoto(null)}
-                          className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Hapus</span>
-                        </button>
+                      <div className="grid grid-cols-3 gap-2">
+                        {fieldPhotos.map((src, idx) => (
+                          <div
+                            key={`${field.key}_photo_${idx}`}
+                            className="relative group rounded-xl border border-slate-200 overflow-hidden bg-slate-50 aspect-square"
+                          >
+                            <img
+                              src={src}
+                              alt={`Bukti Checkout ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleRemovePhoto(field.key, idx)}
+                              title="Hapus foto ini"
+                              className="absolute top-1.5 right-1.5 p-1 rounded-lg bg-rose-600/90 hover:bg-rose-700 text-white shadow-sm cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                        {fieldPhotos.length < 10 && (
+                          <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 hover:bg-indigo-50/40 hover:border-indigo-400 aspect-square text-center cursor-pointer transition-colors p-2">
+                            <Plus className="w-5 h-5 text-indigo-600 mb-1" />
+                            <span className="text-[10px] font-bold text-slate-600 leading-tight">
+                              Tambah Foto
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              onChange={(e) => handlePhotoSelect(field.key, e)}
+                              className="hidden"
+                            />
+                          </label>
+                        )}
                       </div>
                     )}
                   </div>

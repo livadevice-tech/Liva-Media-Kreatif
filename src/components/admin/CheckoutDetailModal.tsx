@@ -10,6 +10,22 @@ interface CheckoutDetailModalProps {
   onClose: () => void;
 }
 
+function isPhotoListValue(val: unknown, meta?: CheckoutFieldConfig): val is string[] {
+  if (meta?.type === "photo") return Array.isArray(val) && val.length > 0;
+  return (
+    Array.isArray(val) &&
+    val.length > 0 &&
+    val.every(
+      (item) =>
+        typeof item === "string" &&
+        (item.startsWith("/uploads/") ||
+          item.startsWith("/api/") ||
+          item.startsWith("http") ||
+          item.startsWith("data:image/")),
+    )
+  );
+}
+
 export const CheckoutDetailModal: React.FC<CheckoutDetailModalProps> = ({
   log,
   config,
@@ -21,17 +37,55 @@ export const CheckoutDetailModal: React.FC<CheckoutDetailModalProps> = ({
   const fieldByKey = new Map<string, CheckoutFieldConfig>(
     config.fields.map((f) => [f.key, f] as const),
   );
-  const allKeys = Array.from(
-    new Set([
-      ...config.fields.filter((f) => f.type !== "photo" && data[f.key] !== undefined).map((f) => f.key),
-      ...Object.keys(data),
-    ]),
-  );
 
-  const checkoutPhotoUrl =
+  // Separate photo galleries vs regular key-value data
+  const photoGroups: Array<{ key: string; label: string; urls: string[] }> = [];
+  const photoKeys = new Set<string>();
+
+  for (const [key, rawVal] of Object.entries(data)) {
+    const meta = fieldByKey.get(key);
+    if (isPhotoListValue(rawVal, meta)) {
+      photoKeys.add(key);
+      photoGroups.push({
+        key,
+        label: meta?.label || key.replace(/_/g, " "),
+        urls: rawVal,
+      });
+    } else if (
+      meta?.type === "photo" &&
+      typeof rawVal === "string" &&
+      rawVal.trim().length > 0
+    ) {
+      photoKeys.add(key);
+      photoGroups.push({
+        key,
+        label: meta.label,
+        urls: [rawVal],
+      });
+    }
+  }
+
+  // Fallback to legacy single checkout proof photo if no multi-photo group was recorded
+  const legacyCheckoutPhotoUrl =
     log.checkoutProofImage ||
     log.checkoutProofUrl ||
     (log.hasCheckoutPhoto ? `/api/logs/${log.id}/checkout-proof` : null);
+  if (photoGroups.length === 0 && legacyCheckoutPhotoUrl) {
+    photoGroups.push({
+      key: "legacy_checkout_photo",
+      label: "Bukti Screenshot Checkout",
+      urls: [legacyCheckoutPhotoUrl],
+    });
+  }
+
+  const allKeys = Array.from(
+    new Set([
+      ...config.fields
+        .filter((f) => f.type !== "photo" && data[f.key] !== undefined && !photoKeys.has(f.key))
+        .map((f) => f.key),
+      ...Object.keys(data).filter((k) => !photoKeys.has(k)),
+    ]),
+  );
 
   return createPortal(
     <div
@@ -117,32 +171,52 @@ export const CheckoutDetailModal: React.FC<CheckoutDetailModalProps> = ({
             )}
           </div>
 
-          {/* Checkout Photo Proof */}
-          {checkoutPhotoUrl && (
-            <div className="space-y-2">
+          {/* Checkout Photo Galleries */}
+          {photoGroups.map((group) => (
+            <div key={group.key} className="space-y-2">
               <div className="flex items-center justify-between">
                 <h4 className="text-[11px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                  <Camera className="w-3.5 h-3.5" /> Bukti Screenshot Checkout
+                  <Camera className="w-3.5 h-3.5" /> {group.label} ({group.urls.length} Foto)
                 </h4>
-                <a
-                  href={checkoutPhotoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[11px] font-bold text-indigo-600 hover:underline inline-flex items-center gap-1"
-                >
-                  <span>Buka Tab Baru</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
               </div>
-              <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50 p-2 flex justify-center">
-                <img
-                  src={checkoutPhotoUrl}
-                  alt="Bukti Checkout"
-                  className="max-h-64 object-contain rounded-lg"
-                />
+              <div
+                className={
+                  group.urls.length === 1
+                    ? "rounded-xl border border-slate-200 overflow-hidden bg-slate-50 p-2 flex justify-center"
+                    : "grid grid-cols-2 sm:grid-cols-3 gap-2.5"
+                }
+              >
+                {group.urls.map((url, idx) => (
+                  <a
+                    key={`${group.key}_${idx}`}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={
+                      group.urls.length === 1
+                        ? "block relative group"
+                        : "block relative group rounded-xl border border-slate-200 overflow-hidden bg-slate-50 aspect-square"
+                    }
+                    title="Klik untuk buka ukuran penuh"
+                  >
+                    <img
+                      src={url}
+                      alt={`${group.label} ${idx + 1}`}
+                      className={
+                        group.urls.length === 1
+                          ? "max-h-64 object-contain rounded-lg"
+                          : "w-full h-full object-cover group-hover:scale-105 transition-transform"
+                      }
+                    />
+                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-slate-900/70 text-white text-[9px] font-bold inline-flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <ExternalLink className="w-2.5 h-2.5" />
+                      Buka
+                    </span>
+                  </a>
+                ))}
               </div>
             </div>
-          )}
+          ))}
         </div>
       </div>
     </div>,

@@ -454,9 +454,9 @@ export function registerOperationsRoutes(app: Express) {
         ? body.checkOutTime.trim().slice(0, 50)
         : `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 
-    const checkoutData: Record<string, string | number> =
+    const checkoutData: Record<string, string | number | string[]> =
       body.checkoutData && typeof body.checkoutData === "object" && !Array.isArray(body.checkoutData)
-        ? body.checkoutData
+        ? { ...body.checkoutData }
         : {};
 
     const parseNumeric = (val: unknown): number | null => {
@@ -469,23 +469,57 @@ export function registerOperationsRoutes(app: Express) {
     const durNum = parseNumeric(body.liveDuration ?? checkoutData.liveDuration);
     const ordersNum = parseNumeric(body.orders ?? checkoutData.orders);
 
-    let checkoutProofUrl: string | null = body.checkoutProofUrl || null;
-    const checkoutProofImage: string | null =
-      typeof body.checkoutProofImage === "string" && body.checkoutProofImage.startsWith("data:image/")
-        ? body.checkoutProofImage
-        : null;
-
-    if (checkoutProofImage) {
+    const saveBase64CheckoutPhoto = (imgData: string): string | null => {
       try {
-        const base64Data = checkoutProofImage.replace(/^data:image\/\w+;base64,/, "");
+        const base64Data = imgData.replace(/^data:image\/\w+;base64,/, "");
         const dir = path.join(process.cwd(), "uploads", "attendance");
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
         const fname = `checkout-${Date.now()}-${Math.round(Math.random() * 1e9)}.jpg`;
         fs.writeFileSync(path.join(dir, fname), Buffer.from(base64Data, "base64"));
-        checkoutProofUrl = `/uploads/attendance/${fname}`;
+        return `/uploads/attendance/${fname}`;
       } catch (e) {
         console.warn("Gagal menyimpan foto checkout ke disk:", e);
+        return null;
       }
+    };
+
+    let checkoutProofUrl: string | null = body.checkoutProofUrl || null;
+    let checkoutProofImage: string | null =
+      typeof body.checkoutProofImage === "string" && body.checkoutProofImage.startsWith("data:image/")
+        ? body.checkoutProofImage
+        : null;
+
+    // Support multiple photos per photo field
+    if (
+      body.checkoutPhotosByField &&
+      typeof body.checkoutPhotosByField === "object" &&
+      !Array.isArray(body.checkoutPhotosByField)
+    ) {
+      for (const [fieldKey, rawList] of Object.entries(body.checkoutPhotosByField as Record<string, unknown>)) {
+        if (!Array.isArray(rawList)) continue;
+        const savedUrls: string[] = [];
+        for (const item of rawList.slice(0, 10)) {
+          if (typeof item !== "string" || !item.trim()) continue;
+          if (item.startsWith("data:image/")) {
+            if (!checkoutProofImage) checkoutProofImage = item;
+            const savedUrl = saveBase64CheckoutPhoto(item);
+            if (savedUrl) {
+              savedUrls.push(savedUrl);
+              if (!checkoutProofUrl) checkoutProofUrl = savedUrl;
+            }
+          } else if (item.startsWith("/") || item.startsWith("http")) {
+            savedUrls.push(item);
+            if (!checkoutProofUrl) checkoutProofUrl = item;
+          }
+        }
+        if (savedUrls.length > 0) {
+          checkoutData[fieldKey] = savedUrls;
+        }
+      }
+    }
+
+    if (checkoutProofImage && !checkoutProofUrl) {
+      checkoutProofUrl = saveBase64CheckoutPhoto(checkoutProofImage);
     }
 
     await execute(

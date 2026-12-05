@@ -140,14 +140,23 @@ export function normalizeCheckoutConfig(raw: unknown): CheckoutFormConfig {
 
 export function validateCheckoutSubmission(
   config: CheckoutFormConfig,
-  values: Record<string, string | number | undefined | null>,
-  checkoutPhoto?: string | null,
+  values: Record<string, string | number | string[] | undefined | null>,
+  checkoutPhotos?: string | string[] | Record<string, string[]> | null,
 ): string | null {
   const activeFields = config.fields.filter((f) => f.enabled);
   for (const field of activeFields) {
     if (!field.required) continue;
     if (field.type === "photo") {
-      if (!checkoutPhoto || !checkoutPhoto.trim()) {
+      let hasPhoto = false;
+      if (typeof checkoutPhotos === "string") {
+        hasPhoto = Boolean(checkoutPhotos.trim());
+      } else if (Array.isArray(checkoutPhotos)) {
+        hasPhoto = checkoutPhotos.some((p) => typeof p === "string" && p.trim().length > 0);
+      } else if (checkoutPhotos && typeof checkoutPhotos === "object") {
+        const list = checkoutPhotos[field.key];
+        hasPhoto = Array.isArray(list) && list.some((p) => typeof p === "string" && p.trim().length > 0);
+      }
+      if (!hasPhoto) {
         return `${field.label} wajib diunggah sebelum checkout.`;
       }
       continue;

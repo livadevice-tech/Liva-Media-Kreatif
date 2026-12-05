@@ -66,6 +66,18 @@ test("validateCheckoutSubmission enforces enabled required fields including phot
     validateCheckoutSubmission(config, { gmv: 1500000, liveDuration: 2 }, "data:image/jpeg;base64,abc"),
     null,
   );
+
+  // Multi-photo object per field key
+  assert.match(
+    validateCheckoutSubmission(config, { gmv: 1500000, liveDuration: 2 }, { checkoutPhoto: [] }) || "",
+    /Screenshot Dashboard/i,
+  );
+  assert.equal(
+    validateCheckoutSubmission(config, { gmv: 1500000, liveDuration: 2 }, {
+      checkoutPhoto: ["data:image/jpeg;base64,img1", "data:image/jpeg;base64,img2"],
+    }),
+    null,
+  );
 });
 
 test("estimateElapsedHours computes rounded elapsed duration cleanly", () => {

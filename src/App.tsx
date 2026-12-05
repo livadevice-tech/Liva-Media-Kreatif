@@ -1063,11 +1063,12 @@ export default function App() {
     logId: string,
     payload: {
       checkOutTime: string;
-      checkoutData: Record<string, string | number>;
+      checkoutData: Record<string, string | number | string[]>;
       revenueGenerated?: number;
       liveDuration?: number;
       orders?: number;
       checkoutProofImage?: string;
+      checkoutPhotosByField?: Record<string, string[]>;
     },
   ) => {
     const updated = await logsApi.checkout(logId, payload);

@@ -360,11 +360,12 @@ interface HostDashboardProps {
     logId: string,
     payload: {
       checkOutTime: string;
-      checkoutData: Record<string, string | number>;
+      checkoutData: Record<string, string | number | string[]>;
       revenueGenerated?: number;
       liveDuration?: number;
       orders?: number;
       checkoutProofImage?: string;
+      checkoutPhotosByField?: Record<string, string[]>;
     },
   ) => Promise<void>;
   key?: any;

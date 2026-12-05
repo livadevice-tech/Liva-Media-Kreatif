@@ -56,7 +56,7 @@ export interface AttendanceLog {
   status: "Present" | "Late" | "Absent" | "Excused";
   checkInTime?: string; // exact login time format e.g. "05:08:12"
   checkOutTime?: string; // exact checkout time format e.g. "13:05:22"
-  checkoutData?: Record<string, string | number>; // dynamic host checkout report values
+  checkoutData?: Record<string, string | number | string[]>; // dynamic host checkout report values
   checkoutProofUrl?: string;
   checkoutProofImage?: string;
   hasCheckoutPhoto?: boolean;

@@ -104,7 +104,7 @@ export const EditAttendanceLogModal: React.FC<EditAttendanceLogModalProps> = ({
     }
 
     const selectedHost = hosts.find((h) => h.id === hostId);
-    const nextCheckoutData: Record<string, string | number> = { ...(log.checkoutData || {}) };
+    const nextCheckoutData: Record<string, string | number | string[]> = { ...(log.checkoutData || {}) };
 
     for (const field of editableCheckoutFields) {
       const raw = (checkoutValues[field.key] || "").trim();
