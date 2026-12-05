@@ -12,6 +12,12 @@ export interface MatchedAttendancePerformanceRow {
   brandOrders: number;
   brandProductsSold: number;
   brandViews: number;
+  brandClicks: number;
+  brandBuyers: number;
+  brandImpressions: number;
+  brandAvgViewDurationSec: number;
+  brandConversionRate: number;
+  brandCtr: number;
   brandDurationHours: number;
   checkoutGmv: number;
 }
@@ -35,6 +41,9 @@ export interface ReportingHostPerformanceSummary {
   totalDurationHours: number;
   avgGmvPerSession: number;
   avgGmvPerHour: number;
+  avgViewDurationSec: number;
+  conversionRate: number;
+  ctr: number;
 }
 
 export interface HostPerformanceSummary {
@@ -401,6 +410,12 @@ export function matchReportingBrandWithAttendance(
           brandOrders: 0,
           brandProductsSold: 0,
           brandViews: 0,
+          brandClicks: 0,
+          brandBuyers: 0,
+          brandImpressions: 0,
+          brandAvgViewDurationSec: 0,
+          brandConversionRate: 0,
+          brandCtr: 0,
           brandDurationHours: 0,
           checkoutGmv: extractCheckoutGmv(log),
         });
@@ -454,10 +469,34 @@ export function matchReportingBrandWithAttendance(
       let brandOrders = 0;
       let brandProductsSold = 0;
       let brandViews = 0;
+      let brandClicks = 0;
+      let brandBuyers = 0;
+      let brandImpressions = 0;
+      let avgViewDurationSum = 0;
+      let avgViewDurationCount = 0;
       let brandDurationHours = 0;
       let matchedReportCount = 0;
       let maxSharedHostCount = 1;
       let resolvedMatchType: MatchedAttendancePerformanceRow["matchType"] = "unmatched";
+
+      const accumulateReportMetrics = (rep: BrandPerformanceLogEntry, divisor: number) => {
+        brandGmv += (Number(rep.gmv) || 0) / divisor;
+        brandOrders += (Number(rep.orders) || 0) / divisor;
+        brandProductsSold += (Number(rep.products_sold) || 0) / divisor;
+        const viewsVal = Number(rep.penonton ?? rep.views ?? rep.impressions ?? rep.liveVisits) || 0;
+        const impVal = Number(rep.impressions ?? rep.productImpressions ?? rep.views ?? rep.penonton ?? rep.liveVisits) || 0;
+        brandViews += viewsVal / divisor;
+        brandImpressions += impVal / divisor;
+        brandClicks += (Number(rep.clicks) || 0) / divisor;
+        brandBuyers += (Number(rep.buyers ?? rep.orders) || 0) / divisor;
+        const avgDur = Number(rep.avgViewDuration) || 0;
+        if (avgDur > 0) {
+          avgViewDurationSum += avgDur;
+          avgViewDurationCount += 1;
+        }
+        brandDurationHours += ((Number(rep.duration) || 0) / 60) / divisor;
+        matchedReportCount += 1;
+      };
 
       // 1. Add directly matched reports (split evenly if co-hosts share exact same shift)
       for (const [repId, claim] of reportClaimants.entries()) {
@@ -465,12 +504,7 @@ export function matchReportingBrandWithAttendance(
         const rep = reportById.get(repId);
         if (!rep) continue;
         const divisor = Math.max(1, claim.logIds.length);
-        brandGmv += (Number(rep.gmv) || 0) / divisor;
-        brandOrders += (Number(rep.orders) || 0) / divisor;
-        brandProductsSold += (Number(rep.products_sold) || 0) / divisor;
-        brandViews += (Number(rep.views ?? rep.penonton ?? rep.impressions) || 0) / divisor;
-        brandDurationHours += ((Number(rep.duration) || 0) / 60) / divisor;
-        matchedReportCount += 1;
+        accumulateReportMetrics(rep, divisor);
         maxSharedHostCount = Math.max(maxSharedHostCount, divisor);
         if (resolvedMatchType !== "shift_exact") {
           resolvedMatchType = claim.matchType;
@@ -481,12 +515,7 @@ export function matchReportingBrandWithAttendance(
       if (unclaimedReports.length > 0) {
         const divisor = Math.max(1, dayLogs.length);
         for (const rep of unclaimedReports) {
-          brandGmv += (Number(rep.gmv) || 0) / divisor;
-          brandOrders += (Number(rep.orders) || 0) / divisor;
-          brandProductsSold += (Number(rep.products_sold) || 0) / divisor;
-          brandViews += (Number(rep.views ?? rep.penonton ?? rep.impressions) || 0) / divisor;
-          brandDurationHours += ((Number(rep.duration) || 0) / 60) / divisor;
-          matchedReportCount += 1;
+          accumulateReportMetrics(rep, divisor);
         }
         maxSharedHostCount = Math.max(maxSharedHostCount, divisor);
         if (resolvedMatchType === "unmatched") {
@@ -494,9 +523,25 @@ export function matchReportingBrandWithAttendance(
         }
       }
 
+      const platformBucket = resolveCheckoutPlatformBucket(log.platform);
+      const brandAvgViewDurationSec =
+        avgViewDurationCount > 0 ? Math.round((avgViewDurationSum / avgViewDurationCount) * 10) / 10 : 0;
+      const ctrDenom = brandImpressions > 0 ? brandImpressions : brandViews;
+      const brandCtr = ctrDenom > 0 ? Math.round((brandClicks / ctrDenom) * 10000) / 100 : 0;
+      const brandConversionRate =
+        platformBucket === "tiktok"
+          ? brandClicks > 0
+            ? Math.round((brandOrders / brandClicks) * 10000) / 100
+            : brandViews > 0
+              ? Math.round((brandOrders / brandViews) * 10000) / 100
+              : 0
+          : brandViews > 0
+            ? Math.round((brandBuyers / brandViews) * 10000) / 100
+            : 0;
+
       results.push({
         log,
-        platformBucket: resolveCheckoutPlatformBucket(log.platform),
+        platformBucket,
         matchType: resolvedMatchType,
         matchedReportCount,
         sharedHostCount: maxSharedHostCount,
@@ -504,6 +549,12 @@ export function matchReportingBrandWithAttendance(
         brandOrders: Math.round(brandOrders * 10) / 10,
         brandProductsSold: Math.round(brandProductsSold * 10) / 10,
         brandViews: Math.round(brandViews),
+        brandClicks: Math.round(brandClicks * 10) / 10,
+        brandBuyers: Math.round(brandBuyers * 10) / 10,
+        brandImpressions: Math.round(brandImpressions),
+        brandAvgViewDurationSec,
+        brandConversionRate,
+        brandCtr,
         brandDurationHours: Math.round(brandDurationHours * 10) / 10,
         checkoutGmv: extractCheckoutGmv(log),
       });
@@ -522,7 +573,17 @@ export function buildReportingMatchedHostPerformance(
   hosts: HostEmployee[],
 ): ReportingHostPerformanceSummary[] {
   const hostById = new Map<string, HostEmployee>(hosts.map((h) => [h.id, h] as const));
-  const map = new Map<string, ReportingHostPerformanceSummary>();
+  const map = new Map<
+    string,
+    ReportingHostPerformanceSummary & {
+      _avgDurSum: number;
+      _avgDurCount: number;
+      _clicksSum: number;
+      _impressionsSum: number;
+      _crSum: number;
+      _crCount: number;
+    }
+  >();
 
   for (const row of matchedRows) {
     const { log } = row;
@@ -549,6 +610,15 @@ export function buildReportingMatchedHostPerformance(
         totalDurationHours: 0,
         avgGmvPerSession: 0,
         avgGmvPerHour: 0,
+        avgViewDurationSec: 0,
+        conversionRate: 0,
+        ctr: 0,
+        _avgDurSum: 0,
+        _avgDurCount: 0,
+        _clicksSum: 0,
+        _impressionsSum: 0,
+        _crSum: 0,
+        _crCount: 0,
       };
       map.set(hostKey, entry);
     }
@@ -556,6 +626,16 @@ export function buildReportingMatchedHostPerformance(
     entry.totalAttendedSessions += 1;
     if (row.matchType !== "unmatched") {
       entry.matchedSessions += 1;
+      if (row.brandAvgViewDurationSec > 0) {
+        entry._avgDurSum += row.brandAvgViewDurationSec;
+        entry._avgDurCount += 1;
+      }
+      entry._clicksSum += row.brandClicks;
+      entry._impressionsSum += row.brandImpressions > 0 ? row.brandImpressions : row.brandViews;
+      if (row.brandConversionRate > 0 || row.brandViews > 0 || row.brandClicks > 0) {
+        entry._crSum += row.brandConversionRate;
+        entry._crCount += 1;
+      }
     } else {
       entry.unmatchedSessions += 1;
     }
@@ -578,7 +658,7 @@ export function buildReportingMatchedHostPerformance(
   }
 
   return Array.from(map.values())
-    .map((item) => ({
+    .map(({ _avgDurSum, _avgDurCount, _clicksSum, _impressionsSum, _crSum, _crCount, ...item }) => ({
       ...item,
       totalOrders: Math.round(item.totalOrders),
       totalProductsSold: Math.round(item.totalProductsSold),
@@ -587,6 +667,12 @@ export function buildReportingMatchedHostPerformance(
         item.matchedSessions > 0 ? Math.round(item.totalGmv / item.matchedSessions) : 0,
       avgGmvPerHour:
         item.totalDurationHours > 0 ? Math.round(item.totalGmv / item.totalDurationHours) : 0,
+      avgViewDurationSec:
+        _avgDurCount > 0 ? Math.round((_avgDurSum / _avgDurCount) * 10) / 10 : 0,
+      conversionRate:
+        _crCount > 0 ? Math.round((_crSum / _crCount) * 100) / 100 : 0,
+      ctr:
+        _impressionsSum > 0 ? Math.round((_clicksSum / _impressionsSum) * 10000) / 100 : 0,
     }))
     .sort((a, b) => b.totalGmv - a.totalGmv || b.totalAttendedSessions - a.totalAttendedSessions);
 }

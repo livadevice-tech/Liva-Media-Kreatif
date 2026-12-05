@@ -52,6 +52,23 @@ function formatRupiah(amount: number): string {
   return `Rp ${Math.round(amount || 0).toLocaleString("id-ID")}`;
 }
 
+function formatAvgViewDuration(seconds?: number): string {
+  const val = Number(seconds || 0);
+  if (!Number.isFinite(val) || val <= 0) return "-";
+  if (val >= 60) {
+    const mins = Math.floor(val / 60);
+    const secs = Math.round(val % 60);
+    return `${mins}m ${secs}s`;
+  }
+  return `${val.toFixed(1)}s`;
+}
+
+function formatPercent(val?: number): string {
+  const num = Number(val || 0);
+  if (!Number.isFinite(num) || num <= 0) return "-";
+  return `${num.toFixed(2)}%`;
+}
+
 function getLocalYMD(date: Date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -1021,12 +1038,12 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
-                    <th className="py-3 px-4">Host</th>
-                    <th className="py-3 px-4 text-right">Shopee Live</th>
-                    <th className="py-3 px-4 text-right">TikTok Live</th>
-                    <th className="py-3 px-4 text-center">Sesi Cocok</th>
-                    <th className="py-3 px-4 text-right">Order / Terjual</th>
-                    <th className="py-3 px-4 text-right">Total GMV Brand</th>
+                    <th className="py-3 px-4">Nama Host</th>
+                    <th className="py-3 px-4 text-right">Shopee</th>
+                    <th className="py-3 px-4 text-right">TikTok</th>
+                    <th className="py-3 px-4 text-right">Average View Duration</th>
+                    <th className="py-3 px-4 text-right">Conversion Rate</th>
+                    <th className="py-3 px-4 text-right">CTR</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1059,35 +1076,20 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                           <div className="font-bold text-orange-700 font-mono">
                             {formatRupiah(row.shopeeGmv)}
                           </div>
-                          <div className="text-[10px] text-slate-400">{row.shopeeSessions} sesi</div>
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           <div className="font-bold text-slate-900 font-mono">
                             {formatRupiah(row.tiktokGmv)}
                           </div>
-                          <div className="text-[10px] text-slate-400">{row.tiktokSessions} sesi</div>
                         </td>
-                        <td className="py-3 px-4 text-center whitespace-nowrap">
-                          <span
-                            className={`px-2 py-0.5 rounded-md font-bold text-[11px] font-mono ${
-                              row.matchedSessions > 0
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : "bg-slate-100 text-slate-500"
-                            }`}
-                          >
-                            {row.matchedSessions}/{row.totalAttendedSessions}
-                          </span>
+                        <td className="py-3 px-4 text-right font-mono font-bold text-slate-700 whitespace-nowrap">
+                          {formatAvgViewDuration(row.avgViewDurationSec)}
                         </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <div className="font-mono font-bold text-slate-800">
-                            {row.totalOrders.toLocaleString("id-ID")} order
-                          </div>
-                          <div className="text-[10px] text-slate-400">
-                            {row.totalProductsSold.toLocaleString("id-ID")} pcs
-                          </div>
+                        <td className="py-3 px-4 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
+                          {formatPercent(row.conversionRate)}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
-                          {formatRupiah(row.totalGmv)}
+                        <td className="py-3 px-4 text-right font-mono font-bold text-indigo-700 whitespace-nowrap">
+                          {formatPercent(row.ctr)}
                         </td>
                       </tr>
                     ))
