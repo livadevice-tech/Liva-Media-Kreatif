@@ -19,6 +19,7 @@ import {
   type HostDisciplineSummary,
   type MatchedAttendancePerformanceRow,
   type ReportingHostPerformanceSummary,
+  formatHostPlacementLocation,
   isCheckedOutLog,
 } from "../../shared/utils/hostMonitoring";
 
@@ -143,6 +144,10 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
 
   const totalBrandGmv = reportingSummary?.totalGmv || 0;
   const resolvedEmployeeId = employeeId || hostMeta?.employeeId;
+  const resolvedLocation =
+    reportingSummary?.studioLocation ||
+    disciplineSummary?.studioLocation ||
+    formatHostPlacementLocation(hostMeta?.studio);
 
   const periodLabel =
     dateStart && dateEnd
@@ -264,6 +269,17 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
               {resolvedEmployeeId && (
                 <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-xs font-bold border border-slate-200/80">
                   {resolvedEmployeeId}
+                </span>
+              )}
+              {resolvedLocation && (
+                <span
+                  className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
+                    resolvedLocation === "Talang Padang"
+                      ? "bg-amber-50 text-amber-700 border-amber-200"
+                      : "bg-sky-50 text-sky-700 border-sky-200"
+                  }`}
+                >
+                  {resolvedLocation}
                 </span>
               )}
               {disciplineSummary && (

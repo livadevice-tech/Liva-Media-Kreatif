@@ -26,6 +26,7 @@ export interface ReportingHostPerformanceSummary {
   hostId: string;
   hostName: string;
   employeeId?: string;
+  studioLocation?: string;
   totalAttendedSessions: number;
   matchedSessions: number;
   unmatchedSessions: number;
@@ -50,6 +51,7 @@ export interface HostPerformanceSummary {
   hostId: string;
   hostName: string;
   employeeId?: string;
+  studioLocation?: string;
   totalSessions: number;
   shopeeSessions: number;
   tiktokSessions: number;
@@ -67,6 +69,7 @@ export interface HostDisciplineSummary {
   hostId: string;
   hostName: string;
   employeeId?: string;
+  studioLocation?: string;
   totalLogs: number;
   presentCount: number;
   lateCount: number;
@@ -141,6 +144,19 @@ export function isCheckedOutLog(log: AttendanceLog): boolean {
   );
 }
 
+export function formatHostPlacementLocation(raw?: string | null): string {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  if (lower.includes("talang padang") || lower.includes("tanggamus")) {
+    return "Talang Padang";
+  }
+  if (lower.includes("bandar lampung") || lower.includes("bdl")) {
+    return "Bandar Lampung";
+  }
+  return trimmed.replace(/^Studio\s+/i, "");
+}
+
 export function buildHostPerformanceSummaries(
   logs: AttendanceLog[],
   hosts: HostEmployee[],
@@ -159,6 +175,7 @@ export function buildHostPerformanceSummaries(
         hostId: log.hostId || hostKey,
         hostName: log.hostName || hostMeta?.name || "Unknown Host",
         employeeId: log.employeeId || hostMeta?.employeeId,
+        studioLocation: formatHostPlacementLocation(hostMeta?.studio || log.studio),
         totalSessions: 0,
         shopeeSessions: 0,
         tiktokSessions: 0,
@@ -249,6 +266,7 @@ export function buildHostDisciplineSummaries(
         hostId: log.hostId || hostKey,
         hostName: log.hostName || hostMeta?.name || "Unknown Host",
         employeeId: log.employeeId || hostMeta?.employeeId,
+        studioLocation: formatHostPlacementLocation(hostMeta?.studio || log.studio),
         totalLogs: 0,
         presentCount: 0,
         lateCount: 0,
@@ -661,6 +679,7 @@ export function buildReportingMatchedHostPerformance(
         hostId: log.hostId || hostKey,
         hostName: log.hostName || hostMeta?.name || "Unknown Host",
         employeeId: log.employeeId || hostMeta?.employeeId,
+        studioLocation: formatHostPlacementLocation(hostMeta?.studio || log.studio),
         totalAttendedSessions: 0,
         matchedSessions: 0,
         unmatchedSessions: 0,

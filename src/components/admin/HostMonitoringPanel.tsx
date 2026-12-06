@@ -1086,9 +1086,24 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                               <span>{row.hostName}</span>
                               <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-500 transition-colors" />
                             </div>
-                            {row.employeeId && (
-                              <div className="text-[10px] font-mono text-slate-400">{row.employeeId}</div>
-                            )}
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                              {row.employeeId && (
+                                <span className="text-[10px] font-mono text-slate-400">
+                                  {row.employeeId}
+                                </span>
+                              )}
+                              {row.studioLocation && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold border leading-none ${
+                                    row.studioLocation === "Talang Padang"
+                                      ? "bg-amber-50 text-amber-700 border-amber-200/80"
+                                      : "bg-sky-50 text-sky-700 border-sky-200/80"
+                                  }`}
+                                >
+                                  {row.studioLocation}
+                                </span>
+                              )}
+                            </div>
                           </button>
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -1229,9 +1244,24 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                               <span>{row.hostName}</span>
                               <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-500 transition-colors" />
                             </div>
-                            {row.employeeId && (
-                              <div className="text-[10px] font-mono text-slate-400">{row.employeeId}</div>
-                            )}
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                              {row.employeeId && (
+                                <span className="text-[10px] font-mono text-slate-400">
+                                  {row.employeeId}
+                                </span>
+                              )}
+                              {row.studioLocation && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold border leading-none ${
+                                    row.studioLocation === "Talang Padang"
+                                      ? "bg-amber-50 text-amber-700 border-amber-200/80"
+                                      : "bg-sky-50 text-sky-700 border-sky-200/80"
+                                  }`}
+                                >
+                                  {row.studioLocation}
+                                </span>
+                              )}
+                            </div>
                           </button>
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -1509,9 +1539,24 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
                               <span>{row.hostName}</span>
                               <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-500 transition-colors" />
                             </div>
-                            {row.employeeId && (
-                              <div className="text-[10px] font-mono text-slate-400">{row.employeeId}</div>
-                            )}
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                              {row.employeeId && (
+                                <span className="text-[10px] font-mono text-slate-400">
+                                  {row.employeeId}
+                                </span>
+                              )}
+                              {row.studioLocation && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold border leading-none ${
+                                    row.studioLocation === "Talang Padang"
+                                      ? "bg-amber-50 text-amber-700 border-amber-200/80"
+                                      : "bg-sky-50 text-sky-700 border-sky-200/80"
+                                  }`}
+                                >
+                                  {row.studioLocation}
+                                </span>
+                              )}
+                            </div>
                           </button>
                         </td>
                         <td className="py-3 px-4 text-center font-mono font-bold text-slate-700">
