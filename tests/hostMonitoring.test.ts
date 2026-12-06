@@ -207,7 +207,7 @@ test("matchReportingBrandWithAttendance matches exact shift, time window (incl. 
       gmv: 3000000,
       orders: 30,
       views: 5000,
-      duration: 360,
+      duration: 21600,
     } as BrandPerformanceLogEntry,
     // Overnight time-window match for att-2 (00:15 falls inside 23.30-05.30)
     {

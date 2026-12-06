@@ -20,6 +20,7 @@ import {
   type HostDisciplineSummary,
   type MatchedAttendancePerformanceRow,
   type ReportingHostPerformanceSummary,
+  extractCheckoutDuration,
   formatHostPlacementLocation,
   isCheckedOutLog,
 } from "../../shared/utils/hostMonitoring";
@@ -46,6 +47,34 @@ interface HostPerformanceDetailViewProps {
 
 function formatRupiah(amount: number): string {
   return `Rp ${Math.round(amount || 0).toLocaleString("id-ID")}`;
+}
+
+function formatHoursDuration(hours?: number): string {
+  const val = Number(hours || 0);
+  if (!Number.isFinite(val) || val <= 0) return "-";
+  const totalMins = Math.round(val * 60);
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h} jam`;
+  return `${h}j ${m}m`;
+}
+
+function formatAvgViewDuration(seconds?: number): string {
+  const val = Number(seconds || 0);
+  if (!Number.isFinite(val) || val <= 0) return "-";
+  if (val >= 60) {
+    const mins = Math.floor(val / 60);
+    const secs = Math.round(val % 60);
+    return `${mins}m ${secs}s`;
+  }
+  return `${val.toFixed(1)}s`;
+}
+
+function formatPercent(val?: number): string {
+  const num = Number(val || 0);
+  if (!Number.isFinite(num) || num <= 0) return "-";
+  return `${num.toFixed(2)}%`;
 }
 
 function formatShortDate(dateStr?: string): string {
@@ -90,9 +119,17 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
         sessions: number;
         matchedSessions: number;
         brandGmv: number;
-        checkoutGmv: number;
+        brandDurationHours: number;
+        brandDurationSessionCount: number;
+        checkoutDurationHours: number;
+        checkoutDurationSessionCount: number;
         orders: number;
+        buyers: number;
+        views: number;
+        clicks: number;
         productsSold: number;
+        avgViewDurSum: number;
+        avgViewDurCount: number;
       }
     >();
 
@@ -108,22 +145,99 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
         sessions: 0,
         matchedSessions: 0,
         brandGmv: 0,
-        checkoutGmv: 0,
+        brandDurationHours: 0,
+        brandDurationSessionCount: 0,
+        checkoutDurationHours: 0,
+        checkoutDurationSessionCount: 0,
         orders: 0,
+        buyers: 0,
+        views: 0,
+        clicks: 0,
         productsSold: 0,
+        avgViewDurSum: 0,
+        avgViewDurCount: 0,
       };
       existing.sessions += 1;
-      if (row.matchType !== "unmatched") existing.matchedSessions += 1;
+      if (row.matchType !== "unmatched") {
+        existing.matchedSessions += 1;
+        if (row.brandDurationHours > 0) {
+          existing.brandDurationHours += row.brandDurationHours;
+          existing.brandDurationSessionCount += 1;
+        }
+        if (row.brandAvgViewDurationSec > 0) {
+          existing.avgViewDurSum += row.brandAvgViewDurationSec;
+          existing.avgViewDurCount += 1;
+        }
+      }
+      if (isCheckedOutLog(row.log)) {
+        const checkoutDur = extractCheckoutDuration(row.log);
+        if (checkoutDur > 0) {
+          existing.checkoutDurationHours += checkoutDur;
+          existing.checkoutDurationSessionCount += 1;
+        }
+      }
       existing.brandGmv += row.brandGmv;
-      existing.checkoutGmv += row.checkoutGmv;
       existing.orders += row.brandOrders;
+      existing.buyers += row.brandBuyers;
+      existing.views += row.brandViews;
+      existing.clicks += row.brandClicks;
       existing.productsSold += row.brandProductsSold;
       map.set(key, existing);
     }
 
-    return Array.from(map.values()).sort(
-      (a, b) => b.brandGmv - a.brandGmv || b.checkoutGmv - a.checkoutGmv || b.sessions - a.sessions,
-    );
+    return Array.from(map.values())
+      .map((item) => {
+        const avgBrandDurationPerSession =
+          item.brandDurationSessionCount > 0
+            ? item.brandDurationHours / item.brandDurationSessionCount
+            : 0;
+        const avgCheckoutDurationPerSession =
+          item.checkoutDurationSessionCount > 0
+            ? item.checkoutDurationHours / item.checkoutDurationSessionCount
+            : 0;
+
+        // Conversion Rate (Viewer):
+        // Shopee: Orders / Viewer Active x 100%
+        // TikTok: Customer / Viewer x 100%
+        const crViewer =
+          item.views > 0
+            ? item.platformBucket === "tiktok"
+              ? (item.buyers / item.views) * 100
+              : (item.orders / item.views) * 100
+            : 0;
+
+        // Conversion Rate (Click Product / Keranjang):
+        // Shopee: Orders / Add to Cart x 100%
+        // TikTok: Customer / Product Clicks x 100%
+        const crClick =
+          item.clicks > 0
+            ? item.platformBucket === "tiktok"
+              ? (item.buyers / item.clicks) * 100
+              : (item.orders / item.clicks) * 100
+            : 0;
+
+        const effectiveDurationHours =
+          item.brandDurationHours > 0 ? item.brandDurationHours : item.checkoutDurationHours;
+        const gmvPerHour =
+          effectiveDurationHours > 0 ? Math.round(item.brandGmv / effectiveDurationHours) : 0;
+
+        const avgViewerDurationSec =
+          item.avgViewDurCount > 0 ? item.avgViewDurSum / item.avgViewDurCount : 0;
+
+        const aov = item.orders > 0 ? Math.round(item.brandGmv / item.orders) : 0;
+
+        return {
+          ...item,
+          avgBrandDurationPerSession,
+          avgCheckoutDurationPerSession,
+          crViewer,
+          crClick,
+          gmvPerHour,
+          avgViewerDurationSec,
+          aov,
+        };
+      })
+      .sort((a, b) => b.brandGmv - a.brandGmv || b.sessions - a.sessions);
   }, [matchedRows]);
 
   // Index matched rows by log.id for quick lookup in session table
@@ -427,23 +541,28 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
-                <th className="py-3 px-4">Brand &amp; Platform</th>
-                <th className="py-3 px-4 text-center">Sesi Cocok</th>
-                <th className="py-3 px-4 text-right">Order / Terjual</th>
-                <th className="py-3 px-4 text-right">GMV Reporting Brand</th>
+                <th className="py-3 px-4">Nama Brand</th>
+                <th className="py-3 px-4 text-right">Total GMV</th>
+                <th className="py-3 px-4 text-right">Avg Durasi/Sesi (Resource)</th>
+                <th className="py-3 px-4 text-right">Avg Durasi/Sesi (Checkout)</th>
+                <th className="py-3 px-4 text-right">CR (Viewer)</th>
+                <th className="py-3 px-4 text-right">CR (Click/Keranjang)</th>
+                <th className="py-3 px-4 text-right">GMV / Hours</th>
+                <th className="py-3 px-4 text-right">Avg Duration Viewer</th>
+                <th className="py-3 px-4 text-right">AOV</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {brandBreakdown.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={9} className="py-8 text-center text-slate-400 text-xs">
                     Belum ada sesi live hadir pada periode ini.
                   </td>
                 </tr>
               ) : (
                 brandBreakdown.map((item) => (
                   <tr key={item.key} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-4 whitespace-nowrap">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-bold text-slate-900">{item.brand}</span>
                         <span
@@ -459,15 +578,29 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
                         </span>
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-center font-mono font-bold text-slate-700">
-                      {item.matchedSessions}/{item.sessions}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono text-slate-700 whitespace-nowrap">
-                      <strong>{Math.round(item.orders).toLocaleString("id-ID")}</strong> order •{" "}
-                      {Math.round(item.productsSold).toLocaleString("id-ID")} pcs
-                    </td>
                     <td className="py-3 px-4 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
                       {formatRupiah(item.brandGmv)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-bold text-slate-700 whitespace-nowrap">
+                      {formatHoursDuration(item.avgBrandDurationPerSession)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-bold text-indigo-700 whitespace-nowrap">
+                      {formatHoursDuration(item.avgCheckoutDurationPerSession)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
+                      {formatPercent(item.crViewer)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-bold text-indigo-700 whitespace-nowrap">
+                      {formatPercent(item.crClick)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
+                      {item.gmvPerHour > 0 ? formatRupiah(item.gmvPerHour) : "-"}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-bold text-slate-700 whitespace-nowrap">
+                      {formatAvgViewDuration(item.avgViewerDurationSec)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
+                      {item.aov > 0 ? formatRupiah(item.aov) : "-"}
                     </td>
                   </tr>
                 ))

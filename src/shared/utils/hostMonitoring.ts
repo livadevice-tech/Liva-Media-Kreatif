@@ -578,7 +578,7 @@ export function matchReportingBrandWithAttendance(
           avgViewDurationSum += avgDur;
           avgViewDurationCount += 1;
         }
-        brandDurationHours += ((Number(rep.duration) || 0) / 60) / divisor;
+        brandDurationHours += ((Number(rep.duration) || 0) / 3600) / divisor;
         matchedReportCount += 1;
       };
 
