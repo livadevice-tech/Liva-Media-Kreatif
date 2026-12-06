@@ -981,62 +981,6 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
             </div>
           )}
 
-          {/* KPI Cards (Reporting Brand Matched) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-              <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <span>Total GMV (Reporting Brand)</span>
-                <TrendingUp className="w-4 h-4 text-emerald-500" />
-              </div>
-              <div className="text-xl font-black text-slate-900 mt-1.5 font-mono">
-                {formatRupiah(reportingKpi.totalGmv)}
-              </div>
-              <div className="text-[11px] text-slate-500 font-semibold mt-1 flex flex-wrap gap-2">
-                <span className="text-orange-600">Shopee: {formatRupiah(reportingKpi.shopeeGmv)}</span>
-                <span className="text-slate-700">TikTok: {formatRupiah(reportingKpi.tiktokGmv)}</span>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-              <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <span>Absensi Tercocokkan</span>
-                <CheckCircle2 className="w-4 h-4 text-indigo-500" />
-              </div>
-              <div className="text-xl font-black text-slate-900 mt-1.5 font-mono">
-                {reportingKpi.matchedSessions} / {reportingKpi.totalAttended} Sesi
-              </div>
-              <div className="text-[11px] text-slate-500 font-semibold mt-1">
-                Sumber: {reportingRows.length.toLocaleString("id-ID")} baris Reporting Brand
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-              <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <span>Pesanan &amp; Produk Terjual</span>
-                <ShoppingBag className="w-4 h-4 text-purple-500" />
-              </div>
-              <div className="text-xl font-black text-slate-900 mt-1.5 font-mono">
-                {reportingKpi.totalOrders.toLocaleString("id-ID")} <span className="text-xs font-bold text-slate-400">Order</span>
-              </div>
-              <div className="text-[11px] text-slate-500 font-semibold mt-1">
-                Produk terjual: <strong className="text-slate-800">{reportingKpi.totalProductsSold.toLocaleString("id-ID")} pcs</strong>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-              <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <span>Rata-rata GMV / Sesi</span>
-                <Users className="w-4 h-4 text-blue-500" />
-              </div>
-              <div className="text-xl font-black text-indigo-700 mt-1.5 font-mono">
-                {formatRupiah(reportingKpi.avgGmvPerSession)}
-              </div>
-              <div className="text-[11px] text-slate-500 font-semibold mt-1">
-                Dari {reportingPerformanceByHost.length} host hadir
-              </div>
-            </div>
-          </div>
-
           {/* Summary Table Per Host (Reporting Brand × Absensi) */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
