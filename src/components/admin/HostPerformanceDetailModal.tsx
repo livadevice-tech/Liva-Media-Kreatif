@@ -631,6 +631,10 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
                 <th className="py-3 px-4">Brand &amp; Platform</th>
                 <th className="py-3 px-4">In / Out</th>
                 <th className="py-3 px-4 text-center">Status &amp; Cocok</th>
+                <th className="py-3 px-4 text-right">Durasi Live (Reporting)</th>
+                <th className="py-3 px-4 text-right">Durasi Live (Checkout)</th>
+                <th className="py-3 px-4 text-right">Order</th>
+                <th className="py-3 px-4 text-right">Viewer</th>
                 <th className="py-3 px-4 text-right">GMV Brand</th>
                 <th className="py-3 px-4 text-right">Aksi</th>
               </tr>
@@ -638,7 +642,7 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
             <tbody className="divide-y divide-slate-100">
               {sortedLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-400 text-xs">
+                  <td colSpan={10} className="py-10 text-center text-slate-400 text-xs">
                     Belum ada riwayat absensi untuk host ini pada periode ini.
                   </td>
                 </tr>
@@ -710,6 +714,24 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
                             </span>
                           )}
                         </div>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-slate-700 whitespace-nowrap">
+                        {matched && matched.matchType !== "unmatched"
+                          ? formatHoursDuration(matched.brandDurationHours)
+                          : "-"}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-indigo-700 whitespace-nowrap">
+                        {hasCheckout ? formatHoursDuration(extractCheckoutDuration(log)) : "-"}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
+                        {matched && matched.matchType !== "unmatched"
+                          ? Math.round(matched.brandOrders).toLocaleString("id-ID")
+                          : "-"}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-slate-700 whitespace-nowrap">
+                        {matched && matched.matchType !== "unmatched" && matched.brandViews > 0
+                          ? matched.brandViews.toLocaleString("id-ID")
+                          : "-"}
                       </td>
                       <td className="py-3 px-4 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
                         {matched && matched.matchType !== "unmatched"
