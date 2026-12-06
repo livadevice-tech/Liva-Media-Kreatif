@@ -12,6 +12,7 @@ import {
   Calendar,
   Download,
   ChevronRight,
+  ShieldAlert,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import type { AttendanceLog, HostEmployee } from "../../types";
@@ -148,6 +149,17 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
     reportingSummary?.studioLocation ||
     disciplineSummary?.studioLocation ||
     formatHostPlacementLocation(hostMeta?.studio);
+
+  const uniqueBrands = useMemo(() => {
+    const set = new Set<string>();
+    for (const log of allHostLogs) {
+      const b = String(log.brandHandled || "").trim();
+      if (b && b !== "-") set.add(b);
+    }
+    return Array.from(set).sort();
+  }, [allHostLogs]);
+
+  const avgArrivalMin = disciplineSummary?.avgPrepareMinutes ?? null;
 
   const periodLabel =
     dateStart && dateEnd
@@ -313,9 +325,10 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
 
       {/* 4 KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {/* 1. Total GMV */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            <span>GMV Reporting Brand</span>
+            <span>Total GMV</span>
             <Database className="w-4 h-4 text-emerald-500" />
           </div>
           <div className="text-xl font-black text-emerald-700 font-mono mt-1.5">
@@ -331,54 +344,68 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
           </div>
         </div>
 
+        {/* 2. Kedisiplinan (Rata-rata datang ke studio sebelum shift) */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            <span>Rata-rata GMV / Sesi</span>
-            <TrendingUp className="w-4 h-4 text-indigo-500" />
+            <span>Kedisiplinan</span>
+            <Clock className="w-4 h-4 text-indigo-500" />
           </div>
-          <div className="text-xl font-black text-indigo-700 font-mono mt-1.5">
-            {formatRupiah(reportingSummary?.avgGmvPerSession || 0)}
+          <div
+            className={`text-xl font-black font-mono mt-1.5 ${
+              avgArrivalMin === null
+                ? "text-slate-400"
+                : avgArrivalMin >= 30
+                  ? "text-indigo-700"
+                  : avgArrivalMin >= 0
+                    ? "text-amber-600"
+                    : "text-rose-600"
+            }`}
+          >
+            {avgArrivalMin === null
+              ? "-"
+              : avgArrivalMin > 0
+                ? `${avgArrivalMin} Menit`
+                : avgArrivalMin === 0
+                  ? "0 Menit"
+                  : `Telat ${Math.abs(avgArrivalMin)} Menit`}
           </div>
           <div className="text-[11px] text-slate-500 font-semibold mt-1">
-            Sesi cocok report:{" "}
-            <strong className="text-slate-800">
-              {reportingSummary?.matchedSessions || 0}/{reportingSummary?.totalAttendedSessions || 0} sesi
-            </strong>
+            {avgArrivalMin === null
+              ? "Belum ada data jam check-in"
+              : avgArrivalMin >= 0
+                ? `Rata-rata datang sebelum shift • Prepare ≥30m: ${disciplineSummary?.prepareRate ?? 0}%`
+                : `Rata-rata setelah jam shift • On-Time: ${disciplineSummary?.onTimeRate ?? 0}%`}
           </div>
         </div>
 
+        {/* 3. Total Brand */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            <span>Order &amp; Penjualan</span>
-            <ShoppingBag className="w-4 h-4 text-purple-500" />
+            <span>Total Brand</span>
+            <Store className="w-4 h-4 text-purple-500" />
           </div>
           <div className="text-xl font-black text-slate-900 font-mono mt-1.5">
-            {(reportingSummary?.totalOrders || 0).toLocaleString("id-ID")}{" "}
-            <span className="text-xs font-bold text-slate-400">Order</span>
+            {uniqueBrands.length}{" "}
+            <span className="text-xs font-bold text-slate-400">Brand</span>
           </div>
-          <div className="text-[11px] text-slate-500 font-semibold mt-1">
-            Terjual:{" "}
-            <strong className="text-slate-800">
-              {(reportingSummary?.totalProductsSold || 0).toLocaleString("id-ID")} pcs
-            </strong>{" "}
-            • Views:{" "}
-            <strong className="text-slate-800">
-              {(reportingSummary?.totalViews || 0).toLocaleString("id-ID")}
-            </strong>
+          <div className="text-[11px] text-slate-500 font-semibold mt-1 truncate" title={uniqueBrands.join(", ")}>
+            {uniqueBrands.length > 0 ? uniqueBrands.join(", ") : "Belum ada brand pada periode ini"}
           </div>
         </div>
 
+        {/* 4. Poin Pelanggaran (Soon) */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            <span>Kedisiplinan &amp; Prepare</span>
-            <Clock className="w-4 h-4 text-blue-500" />
+            <span>Poin Pelanggaran</span>
+            <ShieldAlert className="w-4 h-4 text-amber-500" />
           </div>
-          <div className="text-xl font-black text-slate-900 font-mono mt-1.5">
-            {disciplineSummary ? `${disciplineSummary.prepareRate}%` : "-"}
-            <span className="text-xs font-semibold text-slate-400 ml-1">Prepare ≥30m</span>
+          <div className="mt-1.5 flex items-center gap-2">
+            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 text-xs font-black tracking-wide uppercase">
+              Soon
+            </span>
           </div>
-          <div className="text-[11px] text-slate-500 font-semibold mt-1">
-            On-Time {disciplineSummary?.onTimeRate ?? 0}% • Hadir {disciplineSummary?.presentCount || 0} • Telat {disciplineSummary?.lateCount || 0} • Alpa {disciplineSummary?.absentCount || 0}
+          <div className="text-[11px] text-slate-500 font-semibold mt-1.5">
+            Sistem poin pelanggaran sedang disiapkan
           </div>
         </div>
       </div>
