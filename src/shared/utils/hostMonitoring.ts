@@ -580,7 +580,7 @@ export function matchReportingBrandWithAttendance(
         const viewsVal =
           logPlatformBucket === "tiktok"
             ? firstPositive(rep.views, rep.impressions, rep.liveVisits, rep.penonton)
-            : firstPositive(rep.penonton, rep.views, rep.impressions, rep.liveVisits);
+            : firstPositive(rep.liveVisits, rep.penonton, rep.views, rep.impressions);
         const impVal = firstPositive(
           rep.impressions,
           rep.productImpressions,
