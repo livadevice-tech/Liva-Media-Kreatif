@@ -563,16 +563,35 @@ export function matchReportingBrandWithAttendance(
       let maxSharedHostCount = 1;
       let resolvedMatchType: MatchedAttendancePerformanceRow["matchType"] = "unmatched";
 
+      const firstPositive = (...vals: Array<number | string | null | undefined>): number => {
+        for (const v of vals) {
+          const n = Number(v);
+          if (Number.isFinite(n) && n > 0) return n;
+        }
+        return 0;
+      };
+
+      const logPlatformBucket = resolveCheckoutPlatformBucket(log.platform);
+
       const accumulateReportMetrics = (rep: BrandPerformanceLogEntry, divisor: number) => {
         brandGmv += (Number(rep.gmv) || 0) / divisor;
         brandOrders += (Number(rep.orders) || 0) / divisor;
         brandProductsSold += (Number(rep.products_sold) || 0) / divisor;
-        const viewsVal = Number(rep.penonton ?? rep.views ?? rep.impressions ?? rep.liveVisits) || 0;
-        const impVal = Number(rep.impressions ?? rep.productImpressions ?? rep.views ?? rep.penonton ?? rep.liveVisits) || 0;
+        const viewsVal =
+          logPlatformBucket === "tiktok"
+            ? firstPositive(rep.views, rep.impressions, rep.liveVisits, rep.penonton)
+            : firstPositive(rep.penonton, rep.views, rep.impressions, rep.liveVisits);
+        const impVal = firstPositive(
+          rep.impressions,
+          rep.productImpressions,
+          rep.views,
+          rep.penonton,
+          rep.liveVisits,
+        );
         brandViews += viewsVal / divisor;
         brandImpressions += impVal / divisor;
         brandClicks += (Number(rep.clicks) || 0) / divisor;
-        brandBuyers += (Number(rep.buyers ?? rep.orders) || 0) / divisor;
+        brandBuyers += firstPositive(rep.buyers, rep.orders) / divisor;
         const avgDur = Number(rep.avgViewDuration) || 0;
         if (avgDur > 0) {
           avgViewDurationSum += avgDur;
