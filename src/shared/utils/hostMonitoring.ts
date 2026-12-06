@@ -2,11 +2,21 @@ import type { AttendanceLog, HostEmployee } from "../../types";
 import type { BrandPerformanceLogEntry } from "../types/reporting";
 import { resolveCheckoutPlatformBucket } from "./checkoutConfig";
 
+export interface MatchedReportReference {
+  id: string;
+  title?: string;
+  date?: string;
+  dateTime?: string;
+  shift?: string;
+  gmv: number;
+}
+
 export interface MatchedAttendancePerformanceRow {
   log: AttendanceLog;
   platformBucket: "shopee" | "tiktok" | "other";
   matchType: "shift_exact" | "time_window" | "daily_prorata" | "unmatched";
   matchedReportCount: number;
+  matchedReports?: MatchedReportReference[];
   sharedHostCount: number;
   brandGmv: number;
   brandOrders: number;
@@ -560,6 +570,7 @@ export function matchReportingBrandWithAttendance(
       let avgViewDurationCount = 0;
       let brandDurationHours = 0;
       let matchedReportCount = 0;
+      const matchedReports: MatchedReportReference[] = [];
       let maxSharedHostCount = 1;
       let resolvedMatchType: MatchedAttendancePerformanceRow["matchType"] = "unmatched";
 
@@ -599,6 +610,14 @@ export function matchReportingBrandWithAttendance(
         }
         brandDurationHours += ((Number(rep.duration) || 0) / 3600) / divisor;
         matchedReportCount += 1;
+        matchedReports.push({
+          id: rep.id,
+          title: rep.title,
+          date: rep.date,
+          dateTime: rep.dateTime,
+          shift: rep.shift,
+          gmv: Math.round(Number(rep.gmv) || 0),
+        });
       };
 
       // 1. Add directly matched reports (split evenly if co-hosts share exact same shift)
@@ -647,6 +666,7 @@ export function matchReportingBrandWithAttendance(
         platformBucket,
         matchType: resolvedMatchType,
         matchedReportCount,
+        matchedReports,
         sharedHostCount: maxSharedHostCount,
         brandGmv: Math.round(brandGmv),
         brandOrders: Math.round(brandOrders * 10) / 10,

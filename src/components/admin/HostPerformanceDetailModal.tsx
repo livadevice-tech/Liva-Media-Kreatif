@@ -13,6 +13,7 @@ import {
   Download,
   ChevronRight,
   ShieldAlert,
+  Info,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import type { AttendanceLog, HostEmployee } from "../../types";
@@ -76,6 +77,44 @@ function formatPercent(val?: number): string {
   if (!Number.isFinite(num) || num <= 0) return "-";
   return `${num.toFixed(2)}%`;
 }
+
+const HeaderWithTooltip: React.FC<{
+  label: string;
+  source: string;
+  align?: "left" | "center" | "right";
+}> = ({ label, source, align = "right" }) => {
+  const alignCls =
+    align === "left"
+      ? "justify-start"
+      : align === "center"
+        ? "justify-center"
+        : "justify-end";
+  const posCls =
+    align === "left"
+      ? "left-0"
+      : align === "center"
+        ? "left-1/2 -translate-x-1/2"
+        : "right-0";
+
+  return (
+    <span
+      className={`relative group inline-flex items-center gap-1 cursor-help select-none ${alignCls}`}
+      title={source}
+    >
+      <span>{label}</span>
+      <Info className="w-3 h-3 text-slate-400 group-hover:text-indigo-600 shrink-0 transition-colors" />
+      <span
+        role="tooltip"
+        className={`pointer-events-none invisible opacity-0 group-hover:visible group-hover:opacity-100 transition-all duration-150 absolute top-full mt-2 ${posCls} z-50 w-60 rounded-xl bg-slate-900 text-white text-[11px] font-medium normal-case tracking-normal leading-relaxed px-3 py-2 shadow-xl text-left whitespace-normal`}
+      >
+        <span className="block text-[9px] font-bold uppercase tracking-wider text-indigo-300 mb-0.5">
+          Sumber Data Raw
+        </span>
+        {source}
+      </span>
+    </span>
+  );
+};
 
 function formatShortDate(dateStr?: string): string {
   if (!dateStr) return "-";
@@ -542,14 +581,54 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
                 <th className="py-3 px-4">Nama Brand</th>
-                <th className="py-3 px-4 text-right">Total GMV</th>
-                <th className="py-3 px-4 text-right">Avg Durasi/Sesi (Resource)</th>
-                <th className="py-3 px-4 text-right">Avg Durasi/Sesi (Checkout)</th>
-                <th className="py-3 px-4 text-right">CR (Viewer)</th>
-                <th className="py-3 px-4 text-right">CR (Click/Keranjang)</th>
-                <th className="py-3 px-4 text-right">GMV / Hours</th>
-                <th className="py-3 px-4 text-right">Avg Duration Viewer</th>
-                <th className="py-3 px-4 text-right">AOV</th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="Total GMV"
+                    source="Raw Reporting Brand → kolom gmv (Penjualan / GMV) dari sesi yang cocok."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="Avg Durasi/Sesi (Resource)"
+                    source="Raw Reporting Brand → rata-rata kolom duration (detik dikonversi ke jam/menit) per sesi cocok."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="Avg Durasi/Sesi (Checkout)"
+                    source="Inputan Checkout Host → rata-rata kolom liveDuration (Durasi Live Aktual) per sesi checkout."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="CR (Viewer)"
+                    source="Shopee: orders / liveVisits (Viewer Active) × 100%. TikTok: buyers (Customer) / views × 100%."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="CR (Click/Keranjang)"
+                    source="Shopee: orders / clicks (Add to Cart) × 100%. TikTok: buyers (Customer) / clicks (Product Clicks) × 100%."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="GMV / Hours"
+                    source="Raw Reporting Brand → total gmv dibagi total duration (jam)."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="Avg Duration Viewer"
+                    source="Raw Reporting Brand → rata-rata kolom avgViewDuration (durasi tonton rata-rata penonton)."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="AOV"
+                    source="Raw Reporting Brand → total gmv dibagi total orders (Average Order Value)."
+                  />
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -630,12 +709,43 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
                 <th className="py-3 px-4">Tanggal &amp; Shift</th>
                 <th className="py-3 px-4">Brand &amp; Platform</th>
                 <th className="py-3 px-4">In / Out</th>
-                <th className="py-3 px-4 text-center">Status &amp; Cocok</th>
-                <th className="py-3 px-4 text-right">Durasi Live (Reporting)</th>
-                <th className="py-3 px-4 text-right">Durasi Live (Checkout)</th>
-                <th className="py-3 px-4 text-right">Order</th>
-                <th className="py-3 px-4 text-right">Viewer</th>
-                <th className="py-3 px-4 text-right">GMV Brand</th>
+                <th className="py-3 px-4 text-center">
+                  <HeaderWithTooltip
+                    label="Status & Cocok"
+                    align="center"
+                    source="Pencocokan absensi ke raw Reporting Brand berdasarkan: 1) shift persis, 2) dateTime masuk jam shift, 3) pro-rata harian."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="Durasi Live (Reporting)"
+                    source="Raw Reporting Brand → kolom duration (detik dikonversi ke jam & menit)."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="Durasi Live (Checkout)"
+                    source="Inputan Checkout Host → kolom liveDuration (Durasi Live Aktual)."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="Order"
+                    source="Raw Reporting Brand → kolom orders (Total Pesanan)."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="Viewer"
+                    source="Raw Reporting Brand → Shopee: kolom liveVisits (Viewer Active / Penonton Aktif). TikTok: kolom views / impressions."
+                  />
+                </th>
+                <th className="py-3 px-4 text-right">
+                  <HeaderWithTooltip
+                    label="GMV Brand"
+                    source="Raw Reporting Brand → kolom gmv (Total Penjualan / GMV sesi live)."
+                  />
+                </th>
                 <th className="py-3 px-4 text-right">Aksi</th>
               </tr>
             </thead>
@@ -692,7 +802,17 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
                           </span>
                           {matched && (
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+                              title={
+                                matched.matchedReports && matched.matchedReports.length > 0
+                                  ? matched.matchedReports
+                                      .map(
+                                        (r) =>
+                                          `${r.title || "Raw Report"} • ${r.dateTime || r.date || "-"}${r.shift ? ` • Shift: ${r.shift}` : ""} • GMV: ${formatRupiah(r.gmv)}`,
+                                      )
+                                      .join("\n")
+                                  : "Belum ada baris raw Reporting Brand yang cocok"
+                              }
+                              className={`px-2 py-0.5 rounded-full text-[9px] font-bold border cursor-help ${
                                 matched.matchType === "shift_exact"
                                   ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                   : matched.matchType === "time_window"
