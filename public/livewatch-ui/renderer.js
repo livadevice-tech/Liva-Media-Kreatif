@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.22";
+const UI_BUILD_VERSION = "1.0.23";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -159,6 +159,11 @@ function renderStreamGrid() {
             </div>
           </div>
           <span class="tile-viewers-overlay" data-tile-viewers="${s.id}" style="display:none" title="Penonton Aktif">👁 --</span>
+          <div class="tile-offline-guard" data-tile-guard="${s.id}">
+            <div class="tile-offline-title">Akun Belum / Selesai Live</div>
+            <div class="tile-offline-sub">TikTok mencoba pindah ke live lain. Layar dikunci ke <strong>${escapeHtml(s.name)}</strong>.</div>
+            <button class="tile-offline-btn" type="button" data-tile-action="reset-url" data-id="${s.id}">↻ Cek Ulang Live</button>
+          </div>
         </div>
         <div class="tile-footer">
           <div class="tile-footer-left">
@@ -171,6 +176,7 @@ function renderStreamGrid() {
       `;
 
       const stage = tile.querySelector(".tile-stage");
+      const guardEl = tile.querySelector(`[data-tile-guard="${s.id}"]`);
       const webview = document.createElement("webview");
       webview.className = "tile-webview";
       webview.setAttribute("partition", SHARED_PARTITION);
@@ -178,6 +184,48 @@ function renderStreamGrid() {
       // Use genuine native browser User-Agent (matching real OS/platform) and gentle stagger to avoid rate-limits
       webview.setAttribute("src", s.url);
       const staggerMs = allActiveStreams.indexOf(s) * 1200;
+
+      // Strict target-account guard: prevent TikTok/Shopee from silently jumping to a random stranger's live
+      const targetTiktokHandle =
+        s.platform === "tiktok"
+          ? ((s.url.match(/tiktok\.com\/(@[^/?#]+)/i) || [])[1] || "").toLowerCase()
+          : "";
+      const targetShopeeSession =
+        s.platform === "shopee"
+          ? ((s.url.match(/[?&]session=([^&]+)/i) || [])[1] || "").toLowerCase()
+          : "";
+
+      const verifyTargetUrl = (currentUrl) => {
+        if (!currentUrl || currentUrl === "about:blank") return;
+        const lower = String(currentUrl).toLowerCase();
+        let drifted = false;
+        if (targetTiktokHandle && lower.includes("tiktok.com")) {
+          const curHandle = ((lower.match(/tiktok\.com\/(@[^/?#]+)/i) || [])[1] || "").toLowerCase();
+          // Drifted if navigated to a DIFFERENT @handle or generic /live feed
+          if ((curHandle && curHandle !== targetTiktokHandle) || /tiktok\.com\/live\/?(\?|$)/i.test(lower)) {
+            drifted = true;
+          }
+        } else if (targetShopeeSession && lower.includes("shopee")) {
+          const curSession = ((lower.match(/[?&]session=([^&]+)/i) || [])[1] || "").toLowerCase();
+          if (curSession && curSession !== targetShopeeSession) {
+            drifted = true;
+          }
+        }
+        if (drifted) {
+          guardEl?.classList.add("show");
+          webview.setAudioMuted(true);
+          webview
+            .executeJavaScript(
+              `(() => { window.__livaUserPaused = true; document.querySelectorAll('video').forEach(v => { v.muted = true; v.pause(); }); })()`,
+            )
+            .catch(() => {});
+        } else {
+          guardEl?.classList.remove("show");
+        }
+      };
+
+      webview.addEventListener("did-navigate", (ev) => verifyTargetUrl(ev.url));
+      webview.addEventListener("did-navigate-in-page", (ev) => verifyTargetUrl(ev.url));
 
       webview.addEventListener("dom-ready", () => {
         // Default muted so multiple streams don't overlap audio
@@ -416,6 +464,32 @@ function renderStreamGrid() {
 
               window.__applyLivaVideoFit = applyLivaVideoFit;
               applyLivaVideoFit();
+
+              // Block accidental mouse-wheel / arrow-key swipe on TikTok Live so scrolling never jumps to another live
+              if (!window.__livaWheelGuard) {
+                window.__livaWheelGuard = true;
+                window.addEventListener(
+                  "wheel",
+                  (ev) => {
+                    if (window.__livaFitEnabled) {
+                      ev.preventDefault();
+                      ev.stopImmediatePropagation();
+                    }
+                  },
+                  { capture: true, passive: false },
+                );
+                window.addEventListener(
+                  "keydown",
+                  (ev) => {
+                    if (window.__livaFitEnabled && (ev.key === "ArrowDown" || ev.key === "ArrowUp")) {
+                      ev.preventDefault();
+                      ev.stopImmediatePropagation();
+                    }
+                  },
+                  { capture: true },
+                );
+              }
+
               if (!window.__livaFitTimer) {
                 window.__livaFitTimer = setInterval(applyLivaVideoFit, 1500);
               }
@@ -860,7 +934,21 @@ async function init() {
         slider.value = nextMuted ? "0" : "80";
       }
     } else if (tileAction === "reload" && webview) {
-      webview.reload();
+      const targetStream = streams.find((item) => item.id === id);
+      tile.querySelector(`[data-tile-guard="${id}"]`)?.classList.remove("show");
+      if (targetStream?.url) {
+        webview.loadURL(targetStream.url).catch(() => webview.reload());
+      } else {
+        webview.reload();
+      }
+    } else if (tileAction === "reset-url" && webview) {
+      const targetStream = streams.find((item) => item.id === id);
+      tile.querySelector(`[data-tile-guard="${id}"]`)?.classList.remove("show");
+      if (targetStream?.url) {
+        webview.loadURL(targetStream.url).catch(() => webview.reload());
+      } else {
+        webview.reload();
+      }
     } else if (tileAction === "focus") {
       focusedStreamId = focusedStreamId === id ? null : id;
       renderStreamGrid();
