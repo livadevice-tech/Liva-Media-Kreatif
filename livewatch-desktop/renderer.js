@@ -4,6 +4,7 @@ const SHARED_PARTITION = "persist:livewatch";
 
 let streams = [];
 let desktopUserAgent = "";
+let mobileUserAgent = "";
 let focusedStreamId = null;
 
 function detectPlatform(rawInput, selected) {
@@ -139,35 +140,44 @@ function renderStreamGrid() {
       webview.className = "tile-webview";
       webview.setAttribute("partition", SHARED_PARTITION);
       webview.setAttribute("allowpopups", "false");
-      if (desktopUserAgent) {
-        webview.setAttribute("useragent", desktopUserAgent);
+      // Use Mobile User-Agent so TikTok & Shopee render native 9:16 vertical live UI (no desktop sidebar)
+      const uaToUse = mobileUserAgent || desktopUserAgent;
+      if (uaToUse) {
+        webview.setAttribute("useragent", uaToUse);
       }
       webview.src = s.url;
       webview.addEventListener("dom-ready", () => {
         // Default muted so multiple streams don't overlap audio
         webview.setAudioMuted(true);
-        // Hide TikTok's left navigation sidebar so portrait live video fills 100% of the tile
-        if (s.platform === "tiktok") {
-          webview
-            .insertCSS(
-              `
-              [data-e2e="nav-sidebar"],
-              [class*="DivSideNavContainer"],
-              [class*="SideNavContainer"],
-              aside {
-                display: none !important;
-                width: 0 !important;
-              }
-              [class*="DivMainContainer"],
-              main {
-                margin-left: 0 !important;
-                padding-left: 0 !important;
-                width: 100% !important;
-              }
-            `,
-            )
-            .catch(() => {});
-        }
+        webview
+          .insertCSS(
+            `
+            html, body {
+              overflow-x: hidden !important;
+              background: #000 !important;
+              margin: 0 !important;
+              padding: 0 !important;
+            }
+            ::-webkit-scrollbar {
+              display: none !important;
+              width: 0 !important;
+              height: 0 !important;
+            }
+            [data-e2e="nav-sidebar"],
+            [class*="DivSideNavContainer"],
+            [class*="SideNavContainer"],
+            [class*="DownloadApp"],
+            [class*="AppBanner"],
+            aside {
+              display: none !important;
+              width: 0 !important;
+            }
+            video {
+              object-fit: cover !important;
+            }
+          `,
+          )
+          .catch(() => {});
       });
 
       tile.appendChild(webview);
@@ -239,6 +249,9 @@ async function syncFromLivaServer() {
 async function init() {
   if (window.liveWatchBridge?.getUserAgent) {
     desktopUserAgent = await window.liveWatchBridge.getUserAgent();
+  }
+  if (window.liveWatchBridge?.getMobileUserAgent) {
+    mobileUserAgent = await window.liveWatchBridge.getMobileUserAgent();
   }
 
   streams = loadLocalStreams();

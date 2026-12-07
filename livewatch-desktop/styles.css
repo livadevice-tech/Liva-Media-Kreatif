@@ -459,7 +459,9 @@ select:focus {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  height: 620px;
+  aspect-ratio: 9 / 16;
+  min-height: 440px;
+  max-height: calc(100vh - 76px);
 }
 
 .stream-tile.focused {

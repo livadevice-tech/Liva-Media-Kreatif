@@ -1,6 +1,6 @@
 {
   "name": "liva-livewatch-desktop",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Liva LiveWatch — Multi-Stream TV Monitoring Dashboard for TikTok Live & Shopee Live",
   "main": "main.js",
   "scripts": {

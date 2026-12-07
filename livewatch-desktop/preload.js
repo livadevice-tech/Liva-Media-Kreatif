@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("liveWatchBridge", {
   openLoginWindow: (platform) => ipcRenderer.invoke("livewatch:open-login", platform),
   getUserAgent: () => ipcRenderer.invoke("livewatch:get-user-agent"),
+  getMobileUserAgent: () => ipcRenderer.invoke("livewatch:get-mobile-user-agent"),
   getVersion: () => ipcRenderer.invoke("livewatch:get-version"),
   syncServer: (payload) => ipcRenderer.invoke("livewatch:sync-server", payload),
   checkForUpdate: () => ipcRenderer.invoke("livewatch:check-update"),
