@@ -1,9 +1,9 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.15";
-const ANDROID_MOBILE_UA =
-  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36";
+const UI_BUILD_VERSION = "1.0.16";
+const DESKTOP_CHROME_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -182,9 +182,10 @@ function renderStreamGrid() {
       webview.className = "tile-webview";
       webview.setAttribute("partition", SHARED_PARTITION);
       webview.setAttribute("allowpopups", "false");
-      // Use Android Chrome Mobile User-Agent (native Chromium MSE player + 9:16 mobile layout; avoids iOS Safari HLS stall)
-      webview.setAttribute("useragent", ANDROID_MOBILE_UA);
-      const staggerMs = activeStreams.indexOf(s) * 650;
+      // Use Desktop Chrome User-Agent so TikTok/Shopee use the stable desktop multi-tab FLV/MSE player
+      // (Fit mode CSS automatically hides desktop sidebars/headers and shows only the pure 9:16 live video)
+      webview.setAttribute("useragent", desktopUserAgent || DESKTOP_CHROME_UA);
+      const staggerMs = activeStreams.indexOf(s) * 450;
       if (staggerMs === 0) {
         webview.src = s.url;
       } else {
@@ -453,7 +454,7 @@ function renderStreamGrid() {
                   if (viewers && durationText) break;
                 }
 
-                // 3) Inspect TikTok hydration JSON if present (userCount & create_time)
+                // 3) Inspect TikTok hydration JSON if present (non-zero liveRoom userCount & create_time)
                 try {
                   const scriptIds = ["SIGI_STATE", "__UNIVERSAL_DATA_FOR_REHYDRATION__"];
                   for (const id of scriptIds) {
@@ -461,7 +462,8 @@ function renderStreamGrid() {
                     if (!sc || !sc.textContent) continue;
                     const raw = sc.textContent;
                     if (!viewers) {
-                      const mView = raw.match(/"(?:userCount|user_count|viewer_count|viewerCount)"\\s*:\\s*(\\d+)/);
+                      const mLiveRoom = raw.match(/"liveRoom"\\s*:\\s*\\{[\\s\\S]{0,600}?"userCount"\\s*:\\s*([1-9]\\d*)/);
+                      const mView = mLiveRoom || raw.match(/"(?:userCount|user_count|viewer_count|viewerCount)"\\s*:\\s*([1-9]\\d*)/);
                       if (mView) viewers = mView[1];
                     }
                     if (!startEpochSec) {
