@@ -2,7 +2,7 @@ const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const LIVE_STATUS_KEY = "liva_livewatch_live_status_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.33";
+const UI_BUILD_VERSION = "1.0.34";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 const REMOTE_STREAMS_API_URL = "https://system.livaagency.com/api/settings/liva_live_operations_streams";
 
@@ -310,7 +310,10 @@ function renderStreamGrid() {
           if (guardIconEl) guardIconEl.textContent = "📺";
           if (guardTitleEl) guardTitleEl.textContent = "Sedang Tidak Ada Live";
           if (guardSubEl) {
-            guardSubEl.innerHTML = `<strong>${escapeHtml(s.name)}</strong> saat ini sedang tidak melakukan siaran live.`;
+            guardSubEl.innerHTML =
+              s.platform === "shopee"
+                ? `<strong>${escapeHtml(s.name)}</strong> tidak sedang live. Silakan update link Shopee Live terbaru di web.`
+                : `<strong>${escapeHtml(s.name)}</strong> saat ini sedang tidak melakukan siaran live.`;
           }
           if (liveOverlayEl) liveOverlayEl.style.display = "none";
           const vEl = tile.querySelector(`[data-tile-viewers="${s.id}"]`);
@@ -987,6 +990,11 @@ function renderStreamGrid() {
                   bodyTextLower.includes("be right back");
 
                 const isOfflineText =
+                  bodyTextLower.includes("live streaming berakhir") ||
+                  bodyTextLower.includes("streaming berakhir") ||
+                  bodyTextLower.includes("livestream ended") ||
+                  bodyTextLower.includes("live ended") ||
+                  bodyTextLower.includes("halaman tidak tersedia") ||
                   bodyTextLower.includes("live has ended") ||
                   bodyTextLower.includes("live telah berakhir") ||
                   bodyTextLower.includes("siaran langsung berakhir") ||
@@ -1236,14 +1244,21 @@ async function syncFromLivaServer(isManual = false) {
             const nameEl = tile.querySelector(".tile-account-name");
             if (nameEl) nameEl.textContent = updated.name;
             if (prev.url !== updated.url) {
+              // New live URL updated on website (e.g. new Shopee session): unhide & bring back to live!
+              hiddenOfflineOnBoot.delete(updated.id);
+              setStreamLiveStatus(updated.id, "live");
               const wv = tile.querySelector("webview");
-              tile.querySelector(`[data-tile-guard="${updated.id}"]`)?.classList.remove("show");
+              tile.querySelector(`[data-tile-guard="${updated.id}"]`)?.classList.remove("show", "state-paused");
               if (wv) {
                 wv.loadURL(updated.url).catch(() => {
                   wv.src = updated.url;
                 });
               }
             }
+          } else if (prev.url !== updated.url) {
+            // Tile was hidden as offline on boot, now has a fresh URL from website -> unhide it!
+            hiddenOfflineOnBoot.delete(updated.id);
+            setStreamLiveStatus(updated.id, "live");
           }
         }
       }
