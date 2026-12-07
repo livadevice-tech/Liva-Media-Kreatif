@@ -44,6 +44,8 @@ function getLocalYMD(date: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+const LIVEWATCH_LATEST_VERSION = "1.0.3";
+
 const DEFAULT_DOWNLOAD_LINKS = {
   windowsSetup:
     "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/livewatch-latest/Liva-LiveWatch-Setup.exe",
@@ -86,6 +88,10 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
   const [editingLinks, setEditingLinks] = useState(false);
   const [draftLinks, setDraftLinks] = useState(DEFAULT_DOWNLOAD_LINKS);
   const [isSavingLinks, setIsSavingLinks] = useState(false);
+  const [releaseMeta, setReleaseMeta] = useState<{
+    name?: string;
+    updatedAt?: string;
+  } | null>(null);
 
   const todayYmd = useMemo(() => getLocalYMD(new Date()), []);
 
@@ -121,6 +127,26 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
       })
       .catch(() => {
         // Use defaults
+      });
+    fetch("https://api.github.com/repos/livadevice-tech/Liva-Media-Kreatif/releases/tags/livewatch-latest")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data === "object") {
+          const latestAssetDate = Array.isArray(data.assets)
+            ? data.assets
+                .map((a: any) => a?.updated_at)
+                .filter(Boolean)
+                .sort()
+                .pop()
+            : data.published_at;
+          setReleaseMeta({
+            name: data.name || `Liva LiveWatch v${LIVEWATCH_LATEST_VERSION}`,
+            updatedAt: latestAssetDate || data.published_at,
+          });
+        }
+      })
+      .catch(() => {
+        // Ignore if repo is private or offline
       });
     return () => {
       cancelled = true;
@@ -323,9 +349,24 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
       {showDesktopGuide && (
         <div className="bg-indigo-50/90 border border-indigo-200 rounded-2xl p-4 sm:p-5 space-y-3.5 text-xs text-indigo-950 animate-fadeIn">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 font-black text-sm text-indigo-900">
+            <div className="flex items-center gap-2 font-black text-sm text-indigo-900 flex-wrap">
               <Monitor className="w-4 h-4 text-indigo-600" />
               <span>Download Liva LiveWatch (Multi-Layar Video TV Monitoring)</span>
+              <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-mono font-bold">
+                v{LIVEWATCH_LATEST_VERSION}
+              </span>
+              {releaseMeta?.updatedAt && (
+                <span className="text-[10px] font-medium text-indigo-600/80">
+                  Update:{" "}
+                  {new Date(releaseMeta.updatedAt).toLocaleString("id-ID", {
+                    day: "2-digit",
+                    month: "short",
+                    year: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-1.5">
               {canEdit && (
@@ -364,8 +405,12 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
               className="p-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-between gap-2 shadow-xs transition-colors"
             >
               <div>
-                <div className="font-black text-xs">Windows Installer (.exe)</div>
-                <div className="text-[10px] text-indigo-100">Disarankan untuk PC/TV Windows</div>
+                <div className="font-black text-xs">
+                  Windows Installer (.exe) • v{LIVEWATCH_LATEST_VERSION}
+                </div>
+                <div className="text-[10px] text-indigo-100">
+                  Disarankan untuk PC/TV Windows (Auto-Update)
+                </div>
               </div>
               <Download className="w-4 h-4 shrink-0" />
             </a>
@@ -377,7 +422,9 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
               className="p-3 rounded-xl bg-white hover:bg-indigo-100/70 text-indigo-900 border border-indigo-200 flex items-center justify-between gap-2 transition-colors"
             >
               <div>
-                <div className="font-black text-xs">Windows Portable (.exe)</div>
+                <div className="font-black text-xs">
+                  Windows Portable (.exe) • v{LIVEWATCH_LATEST_VERSION}
+                </div>
                 <div className="text-[10px] text-slate-500">Langsung klik tanpa install</div>
               </div>
               <Download className="w-4 h-4 text-indigo-600 shrink-0" />
@@ -390,7 +437,9 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
               className="p-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white flex items-center justify-between gap-2 shadow-xs transition-colors"
             >
               <div>
-                <div className="font-black text-xs">macOS (.dmg)</div>
+                <div className="font-black text-xs">
+                  macOS (.dmg) • v{LIVEWATCH_LATEST_VERSION}
+                </div>
                 <div className="text-[10px] text-slate-300">Untuk MacBook / iMac</div>
               </div>
               <Download className="w-4 h-4 shrink-0" />

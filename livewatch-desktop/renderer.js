@@ -146,6 +146,28 @@ function renderStreamGrid() {
       webview.addEventListener("dom-ready", () => {
         // Default muted so multiple streams don't overlap audio
         webview.setAudioMuted(true);
+        // Hide TikTok's left navigation sidebar so portrait live video fills 100% of the tile
+        if (s.platform === "tiktok") {
+          webview
+            .insertCSS(
+              `
+              [data-e2e="nav-sidebar"],
+              [class*="DivSideNavContainer"],
+              [class*="SideNavContainer"],
+              aside {
+                display: none !important;
+                width: 0 !important;
+              }
+              [class*="DivMainContainer"],
+              main {
+                margin-left: 0 !important;
+                padding-left: 0 !important;
+                width: 100% !important;
+              }
+            `,
+            )
+            .catch(() => {});
+        }
       });
 
       tile.appendChild(webview);

@@ -61,19 +61,29 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
+      - name: Read app version
+        id: pkg
+        run: |
+          VER=$(node -p "require('./livewatch-desktop/package.json').version")
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: livewatch-latest
-          name: Liva LiveWatch Desktop (Latest)
+          name: Liva LiveWatch Desktop v${{ steps.pkg.outputs.version }}
+          make_latest: true
           body: |
-            Installer resmi **Liva LiveWatch — Multi-Stream TV Monitoring Dashboard** untuk TikTok Live & Shopee Live.
+            Installer resmi **Liva LiveWatch v${{ steps.pkg.outputs.version }}** — Multi-Stream TV Monitoring Dashboard untuk TikTok Live & Shopee Live.
 
             - **Windows Installer**: `Liva-LiveWatch-Setup.exe`
             - **Windows Portable (tanpa install)**: `Liva-LiveWatch-Portable.exe`
