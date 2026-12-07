@@ -1,7 +1,9 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.13";
+const UI_BUILD_VERSION = "1.0.14";
+const ANDROID_MOBILE_UA =
+  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -180,12 +182,18 @@ function renderStreamGrid() {
       webview.className = "tile-webview";
       webview.setAttribute("partition", SHARED_PARTITION);
       webview.setAttribute("allowpopups", "false");
-      // Use Mobile User-Agent so TikTok & Shopee render native 9:16 vertical live UI (no desktop sidebar)
-      const uaToUse = mobileUserAgent || desktopUserAgent;
-      if (uaToUse) {
-        webview.setAttribute("useragent", uaToUse);
+      // Use Android Chrome Mobile User-Agent (native Chromium MSE player + 9:16 mobile layout; avoids iOS Safari HLS stall)
+      webview.setAttribute("useragent", ANDROID_MOBILE_UA);
+      const staggerMs = activeStreams.indexOf(s) * 650;
+      if (staggerMs === 0) {
+        webview.src = s.url;
+      } else {
+        setTimeout(() => {
+          if (webview.isConnected && !webview.src) {
+            webview.src = s.url;
+          }
+        }, staggerMs);
       }
-      webview.src = s.url;
       webview.addEventListener("dom-ready", () => {
         // Default muted so multiple streams don't overlap audio
         webview.setAudioMuted(true);
@@ -280,19 +288,19 @@ function renderStreamGrid() {
                 document.documentElement.setAttribute("data-liva-fit-pref", "on");
                 const videos = Array.from(document.querySelectorAll("video"));
                 let best = null;
-                let bestScore = -1;
+                let bestScore = 0;
                 for (const v of videos) {
-                  const rect = v.getBoundingClientRect();
-                  const area = (v.videoWidth || rect.width || 1) * (v.videoHeight || rect.height || 1);
-                  const readyBonus = v.readyState >= 1 || v.videoWidth > 0 ? 1000000 : 0;
-                  const score = area + readyBonus;
-                  if (score > bestScore && (v.readyState >= 1 || v.videoWidth > 0 || v.src || v.currentSrc)) {
+                  if (v.paused && v.readyState >= 2) {
+                    v.muted = true;
+                    v.play().catch(() => {});
+                  }
+                  const hasFrame = v.videoWidth > 0 && v.videoHeight > 0 && v.readyState >= 2;
+                  if (!hasFrame) continue;
+                  const score = v.videoWidth * v.videoHeight;
+                  if (score > bestScore) {
                     best = v;
                     bestScore = score;
                   }
-                }
-                if (!best && videos.length > 0) {
-                  best = videos[0];
                 }
                 for (const v of videos) {
                   if (v === best) {
@@ -345,6 +353,27 @@ function renderStreamGrid() {
         setTimeout(syncVideoAspectRatio, 1200);
         setTimeout(syncVideoAspectRatio, 3000);
         setTimeout(syncVideoAspectRatio, 6000);
+
+        // Auto-recover if TikTok mobile web gets stuck on loading skeleton (1 automatic retry)
+        if (!webview.dataset.autoRetried) {
+          setTimeout(() => {
+            if (!webview.isConnected || webview.dataset.autoRetried === "1") return;
+            webview
+              .executeJavaScript(
+                `(() => {
+                  const v = document.querySelector('video');
+                  return Boolean(v && v.videoWidth > 0 && v.readyState >= 2);
+                })()`,
+              )
+              .then((playing) => {
+                if (!playing && webview.isConnected) {
+                  webview.dataset.autoRetried = "1";
+                  webview.reload();
+                }
+              })
+              .catch(() => {});
+          }, 12000);
+        }
 
         // Poll real live viewer count & live duration directly from TikTok / Shopee DOM + state
         const viewersEl = tile.querySelector(`[data-tile-viewers="${s.id}"]`);
