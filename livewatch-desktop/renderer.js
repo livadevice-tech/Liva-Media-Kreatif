@@ -422,26 +422,38 @@ async function init() {
     if (status.state === "checking") {
       if (btnCheckUpdate) btnCheckUpdate.textContent = "Mengecek update...";
     } else if (status.state === "available") {
+      if (btnCheckUpdate) btnCheckUpdate.textContent = `Update v${status.version}`;
       updateBanner.style.display = "flex";
       updateBannerText.textContent = status.canAutoInstall
         ? `Versi baru v${status.version} ditemukan! Sedang mengunduh otomatis...`
-        : `Versi baru v${status.version} tersedia! Klik tombol di kanan untuk mengunduh.`;
-      btnInstallUpdate.textContent = status.canAutoInstall ? "Mengunduh..." : "Download Update";
+        : `Versi baru v${status.version} tersedia! Klik tombol di kanan untuk mengunduh langsung di aplikasi.`;
+      btnInstallUpdate.textContent = status.canAutoInstall ? "Mengunduh..." : "Download & Buka Installer";
       btnInstallUpdate.disabled = Boolean(status.canAutoInstall);
     } else if (status.state === "downloading") {
       updateBanner.style.display = "flex";
-      updateBannerText.textContent = `Mengunduh pembaruan... ${status.percent || 0}%`;
+      updateBannerText.textContent = `Mengunduh pembaruan langsung di aplikasi... ${status.percent || 0}%`;
       btnInstallUpdate.textContent = `${status.percent || 0}%`;
       btnInstallUpdate.disabled = true;
     } else if (status.state === "downloaded") {
       updateBanner.style.display = "flex";
-      updateBannerText.textContent = `Pembaruan v${status.version} siap dipasang!`;
-      btnInstallUpdate.textContent = "Update & Restart";
-      btnInstallUpdate.disabled = false;
+      if (status.openedInstaller) {
+        updateBannerText.textContent = `Installer v${status.version} selesai diunduh & dibuka! Seret ke Applications untuk memperbarui.`;
+        btnInstallUpdate.textContent = "Buka Ulang Installer";
+        btnInstallUpdate.disabled = false;
+      } else {
+        updateBannerText.textContent = `Pembaruan v${status.version} siap dipasang!`;
+        btnInstallUpdate.textContent = "Update & Restart";
+        btnInstallUpdate.disabled = false;
+      }
     } else if (status.state === "up-to-date") {
       if (btnCheckUpdate) btnCheckUpdate.textContent = `v${status.version} • Terbaru`;
     } else if (status.state === "error") {
       if (btnCheckUpdate) btnCheckUpdate.textContent = "Cek Update";
+      if (status.message && updateBanner.style.display === "flex") {
+        updateBannerText.textContent = `Gagal mengunduh update: ${status.message}`;
+        btnInstallUpdate.textContent = "Coba Lagi";
+        btnInstallUpdate.disabled = false;
+      }
     }
   });
 }

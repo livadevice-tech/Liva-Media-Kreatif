@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, session, shell } = require("electron");
+const fs = require("fs");
 const path = require("path");
 let autoUpdater = null;
 try {
@@ -126,9 +127,10 @@ function setupAutoUpdater() {
     sendUpdateStatus({ state: "checking" });
   });
   autoUpdater.on("update-available", (info) => {
+    latestAvailableVersion = info?.version || "";
     sendUpdateStatus({
       state: "available",
-      version: info?.version || "",
+      version: latestAvailableVersion,
       canAutoInstall: process.platform === "win32",
     });
   });
@@ -171,13 +173,66 @@ ipcMain.handle("livewatch:check-update", async () => {
   }
 });
 
-ipcMain.handle("livewatch:install-update", () => {
+let latestAvailableVersion = "";
+
+ipcMain.handle("livewatch:install-update", async () => {
   if (autoUpdater && process.platform === "win32") {
     autoUpdater.quitAndInstall(false, true);
     return { ok: true };
   }
-  shell.openExternal("https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/tag/livewatch-latest");
-  return { ok: true, openedBrowser: true };
+
+  // On macOS: download the .dmg directly inside the desktop app (no browser!) and open it
+  const dmgUrl =
+    "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/livewatch-latest/Liva-LiveWatch-Mac.dmg";
+  const versionSuffix = latestAvailableVersion ? `-v${latestAvailableVersion}` : "";
+  const destPath = path.join(
+    app.getPath("downloads"),
+    `Liva-LiveWatch-Mac${versionSuffix}.dmg`,
+  );
+
+  try {
+    sendUpdateStatus({ state: "downloading", percent: 0 });
+    const res = await fetch(dmgUrl, { redirect: "follow" });
+    if (!res.ok || !res.body) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const totalBytes = Number(res.headers.get("content-length") || 0);
+    let receivedBytes = 0;
+    const fileStream = fs.createWriteStream(destPath);
+    const reader = res.body.getReader();
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      fileStream.write(Buffer.from(value));
+      receivedBytes += value.length;
+      if (totalBytes > 0) {
+        const percent = Math.min(100, Math.round((receivedBytes / totalBytes) * 100));
+        sendUpdateStatus({ state: "downloading", percent });
+      }
+    }
+
+    await new Promise((resolve, reject) => {
+      fileStream.on("finish", resolve);
+      fileStream.on("error", reject);
+      fileStream.end();
+    });
+
+    sendUpdateStatus({
+      state: "downloaded",
+      version: latestAvailableVersion,
+      openedInstaller: true,
+    });
+    await shell.openPath(destPath);
+    return { ok: true, destPath };
+  } catch (err) {
+    sendUpdateStatus({
+      state: "error",
+      message: err?.message || "Gagal mengunduh update.",
+    });
+    return { ok: false, error: err?.message || "Gagal mengunduh update." };
+  }
 });
 
 ipcMain.handle("livewatch:sync-server", async (_event, payload) => {
