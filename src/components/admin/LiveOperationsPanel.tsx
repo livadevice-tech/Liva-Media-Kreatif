@@ -80,10 +80,13 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
 
   // View filters
   const [searchQuery, setSearchQuery] = useState("");
+  const [savedSearchQuery, setSavedSearchQuery] = useState("");
+  const [showAllSaved, setShowAllSaved] = useState(false);
   const [platformFilter, setPlatformFilter] = useState<"all" | LiveStreamPlatform>("all");
   const [studioFilter, setStudioFilter] = useState<string>("all");
   const [gridCols, setGridCols] = useState<3 | 4 | 5>(4);
   const [showDesktopGuide, setShowDesktopGuide] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [downloadLinks, setDownloadLinks] = useState(DEFAULT_DOWNLOAD_LINKS);
   const [editingLinks, setEditingLinks] = useState(false);
   const [draftLinks, setDraftLinks] = useState(DEFAULT_DOWNLOAD_LINKS);
@@ -298,6 +301,37 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
     [enrichedStreams],
   );
 
+  useEffect(() => {
+    if (onAirCount === 0) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [onAirCount]);
+
+  const formatElapsedFromCheckIn = (checkInTime?: string): string | null => {
+    if (!checkInTime) return null;
+    const parts = String(checkInTime).trim().split(":").map(Number);
+    if (parts.length < 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return null;
+    const start = new Date(nowMs);
+    start.setHours(parts[0], parts[1], Number.isFinite(parts[2]) ? parts[2] : 0, 0);
+    const diffSec = Math.max(0, Math.floor((nowMs - start.getTime()) / 1000));
+    const h = Math.floor(diffSec / 3600);
+    const m = Math.floor((diffSec % 3600) / 60);
+    const s = diffSec % 60;
+    return [h, m, s].map((n) => String(n).padStart(2, "0")).join(":");
+  };
+
+  const filteredSavedStreams = useMemo(() => {
+    const q = savedSearchQuery.trim().toLowerCase();
+    if (!q) return streams;
+    return streams.filter((s) =>
+      `${s.name} ${s.handleOrId || ""} ${s.brandName || ""}`.toLowerCase().includes(q),
+    );
+  }, [streams, savedSearchQuery]);
+
+  const visibleSavedStreams = showAllSaved
+    ? filteredSavedStreams
+    : filteredSavedStreams.slice(0, 6);
+
   const gridColsClass =
     gridCols === 3
       ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
@@ -307,37 +341,35 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
 
   return (
     <div className="space-y-4 animate-fadeIn">
-      {/* Top Bar */}
-      <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center shrink-0">
-            <Radio className="w-5 h-5 text-indigo-300" />
+      {/* Top Hero Banner (Clean Light Lavender Style) */}
+      <div className="bg-gradient-to-r from-[#f3f1ff] via-[#eef0ff] to-[#ebe8ff] border border-indigo-200/70 rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-indigo-500/20">
+            <Radio className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base sm:text-lg font-black tracking-tight">
-                Liva LiveWatch — Live Operations
-              </h2>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold inline-flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                {onAirCount} Host On-Air
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-white/10 text-slate-300 text-[10px] font-mono font-bold">
-                {streams.filter((s) => s.isActive).length} Layar Aktif
-              </span>
-            </div>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Kelola daftar akun TikTok Live &amp; Shopee Live di sini. Daftar otomatis tersinkron ke aplikasi desktop{" "}
-              <strong className="text-slate-200">Liva LiveWatch (TV Monitoring)</strong> untuk menonton multi-layar sekaligus.
+            <h2 className="text-base sm:text-lg font-black tracking-tight text-slate-900">
+              Liva LiveWatch — Live Operations
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Kelola dan pantau seluruh live TikTok &amp; Shopee secara real-time dalam satu layar.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="px-3.5 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            {onAirCount} Host On-Air
+          </span>
+          <span className="px-3.5 py-1.5 rounded-full bg-white text-slate-700 border border-slate-200/90 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs">
+            <Monitor className="w-3.5 h-3.5 text-slate-500" />
+            {streams.filter((s) => s.isActive).length} Layar Aktif
+          </span>
           <button
             type="button"
             onClick={() => setShowDesktopGuide((v) => !v)}
-            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-all shadow-sm shadow-indigo-500/20"
           >
             <Download className="w-4 h-4" />
             <span>Download Aplikasi TV Monitoring</span>
@@ -544,8 +576,11 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
               className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-3"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                  {editingId ? "Edit Stream" : "Tambah Stream Baru"}
+                <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-600 inline-flex items-center justify-center">
+                    <Plus className="w-3.5 h-3.5" />
+                  </span>
+                  <span>{editingId ? "Edit Stream" : "Tambah Stream Baru"}</span>
                 </h3>
                 {editingId && (
                   <button
@@ -559,33 +594,39 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
               </div>
 
               {/* Platform Picker */}
-              <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setPlatform("tiktok")}
-                  className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                  className={`py-2 px-2.5 rounded-xl text-xs font-bold cursor-pointer transition-all inline-flex items-center justify-center gap-1.5 border ${
                     platform === "tiktok"
-                      ? "bg-slate-900 text-white shadow-2xs"
-                      : "text-slate-500 hover:text-slate-800"
+                      ? "bg-indigo-50/70 text-indigo-700 border-indigo-400 shadow-2xs"
+                      : "bg-slate-50/80 text-slate-600 border-slate-200 hover:bg-slate-100"
                   }`}
                 >
-                  TikTok Live
+                  <span className="w-4 h-4 rounded bg-slate-900 text-white text-[10px] font-black inline-flex items-center justify-center">
+                    ♪
+                  </span>
+                  <span>TikTok Live</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPlatform("shopee")}
-                  className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                  className={`py-2 px-2.5 rounded-xl text-xs font-bold cursor-pointer transition-all inline-flex items-center justify-center gap-1.5 border ${
                     platform === "shopee"
-                      ? "bg-orange-500 text-white shadow-2xs"
-                      : "text-slate-500 hover:text-slate-800"
+                      ? "bg-orange-50/80 text-orange-700 border-orange-400 shadow-2xs"
+                      : "bg-slate-50/80 text-slate-600 border-slate-200 hover:bg-slate-100"
                   }`}
                 >
-                  Shopee Live
+                  <span className="w-4 h-4 rounded bg-orange-500 text-white text-[10px] font-black inline-flex items-center justify-center">
+                    S
+                  </span>
+                  <span>Shopee Live</span>
                 </button>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Nama Layar / Akun
                 </label>
                 <input
@@ -593,13 +634,13 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Contoh: RHC PUSAT / SARIAYU 2"
-                  className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-semibold text-slate-800 outline-none"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-medium text-slate-800 outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                  {platform === "tiktok" ? "Username (@) atau Link TikTok Live" : "Link Shopee Live / Toko"}
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {platform === "tiktok" ? "Username (@) atau Link TikTok Live" : "Link Shopee Live"}
                 </label>
                 <input
                   type="text"
@@ -607,8 +648,8 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                   onChange={(e) => handleUrlChange(e.target.value)}
                   placeholder={
                     platform === "tiktok"
-                      ? "@sariayuofficial atau https://tiktok.com/@.../live"
-                      : "https://live.shopee.co.id/..."
+                      ? "@username atau https://live.tiktok.com/..."
+                      : "https://live.shopee.co.id/share?..."
                   }
                   className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-mono text-slate-800 outline-none"
                 />
@@ -616,7 +657,7 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     Hubungkan Brand
                   </label>
                   <select
@@ -624,7 +665,7 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                     onChange={(e) => setBrandName(e.target.value)}
                     className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-semibold text-slate-700 outline-none"
                   >
-                    <option value="">-- Opsional --</option>
+                    <option value="">Pilih Brand</option>
                     {brands.map((b) => (
                       <option key={b} value={b}>
                         {b}
@@ -634,7 +675,7 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     Studio
                   </label>
                   <select
@@ -651,7 +692,7 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
               <button
                 type="submit"
                 disabled={isSaving}
-                className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors disabled:opacity-50"
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-indigo-500/20 cursor-pointer transition-all disabled:opacity-50"
               >
                 {isSaving ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -665,50 +706,71 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
 
           {/* Saved Stream Directory */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
+            <div className="px-4 pt-3.5 pb-2.5 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-slate-900">
                 Daftar Akun Tersimpan
               </h3>
-              <span className="text-[11px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+              <span className="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-full">
                 {streams.length}
               </span>
             </div>
-            <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+            <div className="px-3.5 pb-2.5">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={savedSearchQuery}
+                  onChange={(e) => setSavedSearchQuery(e.target.value)}
+                  placeholder="Cari akun tersimpan..."
+                  className="w-full h-8 pl-8 pr-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-400 text-[11px] text-slate-700 outline-none"
+                />
+              </div>
+            </div>
+            <div className="divide-y divide-slate-100 max-h-[380px] overflow-y-auto">
               {isLoading ? (
                 <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-400">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Memuat daftar stream...</span>
                 </div>
-              ) : streams.length === 0 ? (
+              ) : filteredSavedStreams.length === 0 ? (
                 <div className="py-8 px-4 text-center text-xs text-slate-400">
-                  Belum ada akun live tersimpan. Tambahkan akun TikTok atau Shopee di atas.
+                  Belum ada akun live tersimpan.
                 </div>
               ) : (
-                streams.map((stream) => (
+                visibleSavedStreams.map((stream) => (
                   <div
                     key={stream.id}
-                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors ${
+                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors hover:bg-slate-50/80 ${
                       stream.isActive ? "bg-white" : "bg-slate-50/70 opacity-60"
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            stream.platform === "shopee" ? "bg-orange-500" : "bg-slate-900"
-                          }`}
-                        />
-                        <span className="text-xs font-bold text-slate-900 truncate">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          stream.isActive ? "bg-emerald-500" : "bg-slate-300"
+                        }`}
+                      />
+                      <span
+                        className={`w-5 h-5 rounded-md text-[10px] font-black inline-flex items-center justify-center shrink-0 ${
+                          stream.platform === "shopee"
+                            ? "bg-orange-500 text-white"
+                            : "bg-slate-900 text-white"
+                        }`}
+                      >
+                        {stream.platform === "shopee" ? "S" : "♪"}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">
                           {stream.name}
-                        </span>
-                      </div>
-                      <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
-                        {stream.handleOrId || stream.url}
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-400 truncate">
+                          {stream.handleOrId || stream.url}
+                        </div>
                       </div>
                     </div>
 
                     {canEdit && (
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => handleToggleActive(stream.id)}
@@ -739,6 +801,15 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                 ))
               )}
             </div>
+            {filteredSavedStreams.length > 6 && (
+              <button
+                type="button"
+                onClick={() => setShowAllSaved((v) => !v)}
+                className="w-full py-2.5 border-t border-slate-100 text-xs font-bold text-indigo-600 hover:bg-indigo-50/50 cursor-pointer transition-colors"
+              >
+                {showAllSaved ? "Tampilkan Lebih Sedikit" : `Lihat Semua (${filteredSavedStreams.length}) →`}
+              </button>
+            )}
           </div>
         </div>
 
@@ -825,86 +896,144 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
             </div>
           ) : (
             <div className={`grid ${gridColsClass} gap-3.5`}>
-              {filteredActiveStreams.map(({ stream, onAirHost }) => (
-                <div
-                  key={stream.id}
-                  className="bg-slate-900 text-white rounded-2xl border border-slate-800 overflow-hidden shadow-sm flex flex-col justify-between hover:border-indigo-500/60 transition-all"
-                >
-                  {/* Card Top Bar */}
-                  <div className="p-3.5 border-b border-slate-800/90 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
-                              stream.platform === "shopee"
-                                ? "bg-orange-500 text-white"
-                                : "bg-white text-slate-900"
-                            }`}
-                          >
-                            {stream.platform}
+              {filteredActiveStreams.map(({ stream, onAirHost }) => {
+                const isOnAir = onAirHost?.status === "on_air";
+                const isScheduled = onAirHost?.status === "scheduled";
+                const elapsedText = isOnAir ? formatElapsedFromCheckIn(onAirHost?.checkInTime) : null;
+                const initials = String(stream.name || "LV")
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((w) => w[0] || "")
+                  .join("")
+                  .toUpperCase();
+
+                return (
+                  <div
+                    key={stream.id}
+                    className="bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-indigo-300/80 transition-all p-3 flex flex-col justify-between gap-2.5"
+                  >
+                    <div className="space-y-2.5">
+                      {/* Card Top Badges */}
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 ${
+                            stream.platform === "shopee"
+                              ? "bg-orange-500 text-white"
+                              : "bg-slate-900 text-white"
+                          }`}
+                        >
+                          <span>{stream.platform === "shopee" ? "S" : "♪"}</span>
+                          <span>{stream.platform}</span>
+                        </span>
+                        {stream.studio && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold truncate">
+                            {stream.studio}
                           </span>
-                          {stream.studio && (
-                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px] font-bold">
-                              {stream.studio}
+                        )}
+                      </div>
+
+                      {/* Visual Live Preview Stage */}
+                      <div
+                        className={`relative rounded-xl overflow-hidden aspect-[16/10] flex flex-col items-center justify-center ${
+                          stream.platform === "shopee"
+                            ? isOnAir
+                              ? "bg-gradient-to-br from-orange-500 via-rose-500 to-amber-500"
+                              : "bg-gradient-to-br from-orange-100 via-amber-50 to-rose-100"
+                            : isOnAir
+                              ? "bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600"
+                              : "bg-gradient-to-br from-slate-100 via-indigo-50 to-violet-100"
+                        }`}
+                      >
+                        <div
+                          className={`w-12 h-12 rounded-2xl flex items-center justify-center text-base font-black tracking-tight shadow-sm ${
+                            isOnAir
+                              ? "bg-white/20 text-white backdrop-blur-xs border border-white/30"
+                              : "bg-white/80 text-slate-600 border border-slate-200/70"
+                          }`}
+                        >
+                          {initials || "LV"}
+                        </div>
+                        <span
+                          className={`mt-1.5 text-[10px] font-bold ${
+                            isOnAir ? "text-white/90" : "text-slate-500"
+                          }`}
+                        >
+                          {isOnAir
+                            ? "Sedang On-Air"
+                            : isScheduled
+                              ? "Terjadwal Hari Ini"
+                              : "Standby"}
+                        </span>
+
+                        {/* Top-Right LIVE / Status Pill */}
+                        <div className="absolute top-2 right-2">
+                          {isOnAir ? (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[9.5px] font-black tracking-wider inline-flex items-center gap-1 shadow-sm">
+                              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                              LIVE
+                            </span>
+                          ) : isScheduled ? (
+                            <span className="px-2 py-0.5 rounded-full bg-indigo-600/90 text-white text-[9.5px] font-bold shadow-xs">
+                              Terjadwal
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-slate-800/75 text-slate-100 text-[9.5px] font-bold">
+                              Standby
                             </span>
                           )}
                         </div>
-                        <h4 className="text-sm font-black text-white truncate mt-1.5">
+
+                        {/* Bottom-Left Elapsed Live Duration Pill */}
+                        {elapsedText && (
+                          <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/75 backdrop-blur-xs text-white text-[10px] font-mono font-bold">
+                            {elapsedText}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Account Name + Handle */}
+                      <div className="min-w-0">
+                        <h4 className="text-sm font-black text-slate-900 truncate leading-tight">
                           {stream.name}
                         </h4>
-                        <div className="text-[10px] font-mono text-slate-400 truncate">
+                        <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
                           {stream.handleOrId || stream.url}
                         </div>
                       </div>
 
-                      {onAirHost?.status === "on_air" ? (
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[9px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          ON AIR
-                        </span>
-                      ) : onAirHost?.status === "scheduled" ? (
-                        <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30 text-[9px] font-bold shrink-0">
-                          Terjadwal
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[9px] font-bold shrink-0">
-                          Standby
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Host On-Air Info Body */}
-                  <div className="p-3.5 bg-slate-950/60 space-y-2.5 flex-1 flex flex-col justify-between">
-                    {onAirHost ? (
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
-                          <Users className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                          <span className="truncate">{onAirHost.hostName}</span>
-                        </div>
-                        <div className="text-[10px] text-slate-400 flex items-center gap-2 flex-wrap">
-                          <span>{onAirHost.shiftHours || "-"}</span>
+                      {/* Host & Shift Details */}
+                      {onAirHost ? (
+                        <div className="space-y-1 text-[11px]">
+                          <div className="flex items-center gap-1.5 font-bold text-slate-800">
+                            <Users className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                            <span className="truncate">{onAirHost.hostName}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-slate-500">
+                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span className="truncate">{onAirHost.shiftHours || "-"}</span>
+                          </div>
                           {onAirHost.checkInTime && (
-                            <span className="inline-flex items-center gap-1 text-emerald-400 font-mono">
-                              <Clock className="w-3 h-3" />
-                              IN {String(onAirHost.checkInTime).slice(0, 5)}
-                            </span>
+                            <div className="flex items-center gap-1.5 text-emerald-600 font-mono font-bold text-[10.5px]">
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>IN {String(onAirHost.checkInTime).slice(0, 5)}</span>
+                            </div>
                           )}
                         </div>
-                      </div>
-                    ) : (
-                      <div className="text-[11px] text-slate-500 italic">
-                        Belum ada host check-in untuk brand ini hari ini.
-                      </div>
-                    )}
+                      ) : (
+                        <div className="text-[11px] text-slate-400 italic py-1">
+                          Belum ada host check-in hari ini.
+                        </div>
+                      )}
+                    </div>
 
-                    <div className="pt-2 flex items-center gap-2">
+                    {/* Action Footer */}
+                    <div className="pt-1 flex items-center gap-2">
                       <a
                         href={stream.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                        className="flex-1 py-2 px-3 rounded-xl bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         <span>Tonton Live</span>
@@ -912,15 +1041,15 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowDesktopGuide(true)}
-                        title="Tampilkan di grid TV Monitoring via Liva LiveWatch Desktop"
-                        className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer transition-colors"
+                        title="Tonton multi-layar di aplikasi desktop Liva LiveWatch"
+                        className="p-2 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 cursor-pointer transition-colors"
                       >
-                        <Tv className="w-3.5 h-3.5" />
+                        <Tv className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
