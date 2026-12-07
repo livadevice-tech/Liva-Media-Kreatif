@@ -2,9 +2,10 @@ const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const LIVE_STATUS_KEY = "liva_livewatch_live_status_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.34";
+const UI_BUILD_VERSION = "1.0.35";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 const REMOTE_STREAMS_API_URL = "https://system.livaagency.com/api/settings/liva_live_operations_streams";
+const REMOTE_LOGIN_API_URL = "https://system.livaagency.com/api/auth/login";
 
 let streams = [];
 let desktopUserAgent = "";
@@ -174,6 +175,7 @@ function renderSavedList() {
         <span class="saved-name">${escapeHtml(s.name)}</span>
       </div>
       <div class="saved-actions">
+        <button class="mini-btn" data-action="edit" data-id="${s.id}" title="Edit Link / Nama Stream">✎</button>
         <button class="mini-btn" data-action="toggle" data-id="${s.id}" title="Tampilkan / Sembunyikan">
           ${effectivelyShown ? "On" : "Off"}
         </button>
@@ -1208,10 +1210,14 @@ async function syncFromLivaServer(isManual = false) {
         return {
           id: String(item.id || `remote_${idx}`),
           name: String(item.name || "Stream"),
+          brandName: item.brandName ? String(item.brandName) : "",
+          studio: item.studio ? String(item.studio) : "Bandar Lampung",
           platform,
           url: normalized.url || rawUrl,
           handleOrId: String(item.handleOrId || normalized.handleOrId || rawUrl),
           isActive: item.isActive !== false,
+          order: typeof item.order === "number" ? item.order : idx,
+          createdAt: item.createdAt ? String(item.createdAt) : new Date().toISOString(),
         };
       })
       .filter((item) => Boolean(item.url));
@@ -1289,6 +1295,85 @@ async function syncFromLivaServer(isManual = false) {
   }
 }
 
+let pendingDbSaveResolve = null;
+
+function promptAdminLoginForDbSave() {
+  return new Promise((resolve) => {
+    const modal = document.getElementById("adminAuthModal");
+    const statusEl = document.getElementById("adminAuthStatus");
+    const passEl = document.getElementById("adminAuthPass");
+    if (!modal) {
+      resolve(false);
+      return;
+    }
+    pendingDbSaveResolve = resolve;
+    if (statusEl) statusEl.textContent = "";
+    if (passEl) passEl.value = "";
+    modal.style.display = "flex";
+    setTimeout(() => passEl?.focus(), 60);
+  });
+}
+
+async function saveStreamsToDatabase(showStatus = true) {
+  const statusEl = document.getElementById("syncStatusText");
+  const payload = streams.map((s, idx) => ({
+    id: s.id,
+    name: s.name,
+    brandName: s.brandName || "",
+    platform: s.platform === "shopee" ? "shopee" : "tiktok",
+    url: s.url,
+    handleOrId: s.handleOrId || s.url,
+    studio: s.studio || "Bandar Lampung",
+    isActive: s.isActive !== false,
+    order: idx,
+    createdAt: s.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }));
+
+  const attemptPost = async () => {
+    return fetch(REMOTE_STREAMS_API_URL, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  };
+
+  try {
+    let res = await attemptPost();
+    if (res.status === 401) {
+      const loggedIn = await promptAdminLoginForDbSave();
+      if (!loggedIn) {
+        if (showStatus && statusEl) {
+          statusEl.textContent = "Tersimpan lokal (login admin dibatalkan).";
+        }
+        return false;
+      }
+      res = await attemptPost();
+    }
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    lastRemoteStreamsSig = payload
+      .map((s) => `${s.id}|${s.name}|${s.platform}|${s.url}|${s.isActive ? 1 : 0}`)
+      .join("||");
+    if (showStatus && statusEl) {
+      const nowTime = new Date().toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+      statusEl.textContent = `Tersimpan ke database & web • ${nowTime}`;
+    }
+    return true;
+  } catch (err) {
+    if (showStatus && statusEl) {
+      statusEl.textContent = `Tersimpan lokal (gagal ke server: ${err.message || "cek koneksi"})`;
+    }
+    return false;
+  }
+}
+
 async function init() {
   if (window.liveWatchBridge?.getUserAgent) {
     desktopUserAgent = await window.liveWatchBridge.getUserAgent();
@@ -1327,16 +1412,163 @@ async function init() {
     streams.push({
       id: `stream_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name,
+      brandName: "",
+      studio: "Bandar Lampung",
       platform,
       url: normalized.url,
       handleOrId: normalized.handleOrId,
       isActive: true,
+      order: streams.length,
+      createdAt: new Date().toISOString(),
     });
     saveLocalStreams();
     renderSavedList();
     renderStreamGrid();
     nameEl.value = "";
     urlEl.value = "";
+    void saveStreamsToDatabase(true);
+  });
+
+  // Edit Stream Modal wiring
+  let editingStreamId = null;
+  const editModal = document.getElementById("editStreamModal");
+  const editForm = document.getElementById("editStreamForm");
+  const editPlatformEl = document.getElementById("editStreamPlatform");
+  const editNameEl = document.getElementById("editStreamName");
+  const editUrlEl = document.getElementById("editStreamUrl");
+  const editStatusEl = document.getElementById("editModalStatus");
+  const btnSaveEditModal = document.getElementById("btnSaveEditModal");
+
+  const closeEditModal = () => {
+    editingStreamId = null;
+    if (editModal) editModal.style.display = "none";
+  };
+
+  document.getElementById("btnCloseEditModal")?.addEventListener("click", closeEditModal);
+  document.getElementById("btnCancelEditModal")?.addEventListener("click", closeEditModal);
+  editModal?.addEventListener("click", (ev) => {
+    if (ev.target === editModal) closeEditModal();
+  });
+
+  editUrlEl?.addEventListener("input", () => {
+    const val = editUrlEl.value.trim().toLowerCase();
+    if (val.includes("shopee") || val.includes("shp.ee")) {
+      editPlatformEl.value = "shopee";
+    } else if (val.includes("tiktok") || val.startsWith("@")) {
+      editPlatformEl.value = "tiktok";
+    }
+  });
+
+  editForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!editingStreamId) return;
+    const newPlatform = editPlatformEl.value === "shopee" ? "shopee" : "tiktok";
+    const newName = editNameEl.value.trim();
+    const rawUrl = editUrlEl.value.trim();
+    if (!newName || !rawUrl) return;
+
+    const normalized = normalizeUrl(newPlatform, rawUrl);
+    if (btnSaveEditModal) {
+      btnSaveEditModal.disabled = true;
+      btnSaveEditModal.textContent = "Menyimpan...";
+    }
+    if (editStatusEl) editStatusEl.textContent = "Menyimpan ke database & website...";
+
+    const targetId = editingStreamId;
+    streams = streams.map((s) =>
+      s.id === targetId
+        ? {
+            ...s,
+            platform: newPlatform,
+            name: newName,
+            url: normalized.url || rawUrl,
+            handleOrId: normalized.handleOrId || rawUrl,
+            isActive: true,
+          }
+        : s,
+    );
+
+    hiddenOfflineOnBoot.delete(targetId);
+    setStreamLiveStatus(targetId, "live");
+    saveLocalStreams();
+
+    // Update live card immediately in desktop
+    const existingTile = document.querySelector(`.stream-tile[data-id="${CSS.escape(targetId)}"]`);
+    if (existingTile) {
+      const nameSpan = existingTile.querySelector(".tile-account-name");
+      if (nameSpan) nameSpan.textContent = newName;
+      existingTile.querySelector(`[data-tile-guard="${targetId}"]`)?.classList.remove("show", "state-paused");
+      const liveOv = existingTile.querySelector(`[data-tile-live-overlay="${targetId}"]`);
+      if (liveOv) liveOv.style.display = "inline-flex";
+      const wv = existingTile.querySelector("webview");
+      if (wv) {
+        wv.loadURL(normalized.url || rawUrl).catch(() => {
+          wv.src = normalized.url || rawUrl;
+        });
+      }
+    }
+
+    renderSavedList();
+    renderStreamGrid();
+
+    await saveStreamsToDatabase(true);
+    if (btnSaveEditModal) {
+      btnSaveEditModal.disabled = false;
+      btnSaveEditModal.textContent = "Simpan & Update Web";
+    }
+    closeEditModal();
+  });
+
+  // 1x Admin Auth Modal wiring
+  const authModal = document.getElementById("adminAuthModal");
+  const authForm = document.getElementById("adminAuthForm");
+  const authUserEl = document.getElementById("adminAuthUser");
+  const authPassEl = document.getElementById("adminAuthPass");
+  const authStatusEl = document.getElementById("adminAuthStatus");
+  const btnSubmitAuth = document.getElementById("btnSubmitAuthModal");
+
+  const closeAuthModal = (ok) => {
+    if (authModal) authModal.style.display = "none";
+    if (pendingDbSaveResolve) {
+      const r = pendingDbSaveResolve;
+      pendingDbSaveResolve = null;
+      r(ok);
+    }
+  };
+
+  document.getElementById("btnCloseAuthModal")?.addEventListener("click", () => closeAuthModal(false));
+  document.getElementById("btnCancelAuthModal")?.addEventListener("click", () => closeAuthModal(false));
+
+  authForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const username = (authUserEl?.value || "").trim();
+    const password = authPassEl?.value || "";
+    if (!username || !password) return;
+    if (btnSubmitAuth) {
+      btnSubmitAuth.disabled = true;
+      btnSubmitAuth.textContent = "Masuk...";
+    }
+    if (authStatusEl) authStatusEl.textContent = "";
+    try {
+      const res = await fetch(REMOTE_LOGIN_API_URL, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: "admin", username, password }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.error || "Username atau password salah.");
+      }
+      closeAuthModal(true);
+    } catch (err) {
+      if (authStatusEl) authStatusEl.textContent = err.message || "Gagal login admin.";
+    } finally {
+      if (btnSubmitAuth) {
+        btnSubmitAuth.disabled = false;
+        btnSubmitAuth.textContent = "Masuk & Simpan";
+      }
+    }
   });
 
   // Saved list click delegation
@@ -1344,6 +1576,18 @@ async function init() {
     const btn = e.target.closest("button[data-action]");
     if (!btn) return;
     const { action, id } = btn.dataset;
+    if (action === "edit") {
+      const target = streams.find((s) => s.id === id);
+      if (!target || !editModal) return;
+      editingStreamId = target.id;
+      if (editPlatformEl) editPlatformEl.value = target.platform === "shopee" ? "shopee" : "tiktok";
+      if (editNameEl) editNameEl.value = target.name || "";
+      if (editUrlEl) editUrlEl.value = target.url || target.handleOrId || "";
+      if (editStatusEl) editStatusEl.textContent = "";
+      editModal.style.display = "flex";
+      setTimeout(() => editUrlEl?.focus(), 60);
+      return;
+    }
     if (action === "toggle") {
       if (hiddenOfflineOnBoot.has(id)) {
         hiddenOfflineOnBoot.delete(id);
@@ -1356,6 +1600,7 @@ async function init() {
       hiddenOfflineOnBoot.delete(id);
       streams = streams.filter((s) => s.id !== id);
       if (focusedStreamId === id) focusedStreamId = null;
+      void saveStreamsToDatabase(true);
     }
     saveLocalStreams();
     renderSavedList();

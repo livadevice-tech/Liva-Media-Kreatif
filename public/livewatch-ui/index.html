@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Live Monitor — Liva LiveWatch</title>
-    <link rel="stylesheet" href="styles.css?v=1.0.34" />
+    <link rel="stylesheet" href="styles.css?v=1.0.35" />
   </head>
   <body>
     <div class="app-shell">
@@ -32,7 +32,7 @@
             type="button"
             title="Periksa update terbaru tanpa install ulang"
           >
-            v1.0.34
+            v1.0.35
           </button>
 
           <button
@@ -169,6 +169,71 @@
       </div>
     </div>
 
-    <script src="renderer.js?v=1.0.34"></script>
+    <!-- Edit Stream Modal (Syncs directly to Website & Database) -->
+    <div id="editStreamModal" class="modal-backdrop" style="display: none">
+      <form id="editStreamForm" class="modal-card">
+        <div class="modal-header">
+          <h3>Edit Link &amp; Data Stream</h3>
+          <button id="btnCloseEditModal" class="modal-close" type="button">×</button>
+        </div>
+        <div class="form-group">
+          <label for="editStreamPlatform">Platform</label>
+          <select id="editStreamPlatform">
+            <option value="tiktok">TikTok Live</option>
+            <option value="shopee">Shopee Live</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="editStreamName">Judul / Nama Layar</label>
+          <input id="editStreamName" type="text" required />
+        </div>
+        <div class="form-group">
+          <label for="editStreamUrl">Link Live / @Username</label>
+          <input
+            id="editStreamUrl"
+            type="text"
+            placeholder="https://live.shopee.co.id/share?... atau @username"
+            required
+          />
+        </div>
+        <p id="editModalStatus" class="helper-text" style="margin-top: 2px"></p>
+        <div class="modal-actions">
+          <button id="btnCancelEditModal" class="btn-outline" type="button">Batal</button>
+          <button id="btnSaveEditModal" class="btn-primary-solid" style="width: auto; padding: 8px 16px" type="submit">
+            Simpan &amp; Update Web
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 1x Admin Login Modal (Required once to authorize database write) -->
+    <div id="adminAuthModal" class="modal-backdrop" style="display: none">
+      <form id="adminAuthForm" class="modal-card" style="max-width: 360px">
+        <div class="modal-header">
+          <h3>Login Admin Liva (1×)</h3>
+          <button id="btnCloseAuthModal" class="modal-close" type="button">×</button>
+        </div>
+        <p class="helper-text" style="margin: 0 0 10px">
+          Masuk sekali agar perubahan link dari desktop langsung tersimpan ke database &amp; website.
+        </p>
+        <div class="form-group">
+          <label for="adminAuthUser">Username Admin</label>
+          <input id="adminAuthUser" type="text" value="admin" required />
+        </div>
+        <div class="form-group">
+          <label for="adminAuthPass">Password Admin</label>
+          <input id="adminAuthPass" type="password" placeholder="Masukkan password admin" required />
+        </div>
+        <p id="adminAuthStatus" class="helper-text" style="color: #e11d48; margin-top: 2px"></p>
+        <div class="modal-actions">
+          <button id="btnCancelAuthModal" class="btn-outline" type="button">Batal</button>
+          <button id="btnSubmitAuthModal" class="btn-primary-solid" style="width: auto; padding: 8px 16px" type="submit">
+            Masuk &amp; Simpan
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <script src="renderer.js?v=1.0.35"></script>
   </body>
 </html>
