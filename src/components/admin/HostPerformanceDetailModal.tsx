@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   TrendingUp,
@@ -17,14 +17,17 @@ import {
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import type { AttendanceLog, HostEmployee } from "../../types";
+import type { BrandPerformanceLogEntry } from "../../shared/types/reporting";
 import {
   type HostDisciplineSummary,
+  type HostRawOverrideMap,
   type MatchedAttendancePerformanceRow,
   type ReportingHostPerformanceSummary,
   extractCheckoutDuration,
   formatHostPlacementLocation,
   isCheckedOutLog,
 } from "../../shared/utils/hostMonitoring";
+import { HostSessionRawDetailView } from "./HostSessionRawDetailView";
 
 interface HostPerformanceDetailViewProps {
   hostId: string;
@@ -41,6 +44,13 @@ interface HostPerformanceDetailViewProps {
   disciplineSummary?: HostDisciplineSummary;
   matchedRows: MatchedAttendancePerformanceRow[];
   allHostLogs: AttendanceLog[];
+  reportingRows: BrandPerformanceLogEntry[];
+  brandIdToNameMap: Record<string, string>;
+  rawOverrides: HostRawOverrideMap;
+  isSavingOverride?: boolean;
+  onToggleExcludeRaw: (logId: string, reportId: string) => void;
+  onToggleIncludeRaw: (logId: string, reportId: string) => void;
+  onResetSessionOverride: (logId: string) => void;
   onBack: () => void;
   onOpenCheckoutDetail: (log: AttendanceLog) => void;
   onOpenAttendancePhoto: (log: AttendanceLog) => void;
@@ -138,11 +148,21 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
   disciplineSummary,
   matchedRows,
   allHostLogs,
+  reportingRows,
+  brandIdToNameMap,
+  rawOverrides,
+  isSavingOverride = false,
+  onToggleExcludeRaw,
+  onToggleIncludeRaw,
+  onResetSessionOverride,
   onBack,
   onOpenCheckoutDetail,
   onOpenAttendancePhoto,
 }) => {
+  const [selectedSessionLogId, setSelectedSessionLogId] = useState<string | null>(null);
+
   useEffect(() => {
+    setSelectedSessionLogId(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [hostId]);
 
@@ -346,6 +366,34 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
     const safeName = hostName.replace(/[^a-zA-Z0-9_-]+/g, "_");
     XLSX.writeFile(wb, `Performa_Host_${safeName}_${dateStart || "all"}_${dateEnd || "all"}.xlsx`);
   };
+
+  const selectedSessionLog = useMemo(
+    () => (selectedSessionLogId ? sortedLogs.find((l) => l.id === selectedSessionLogId) || null : null),
+    [selectedSessionLogId, sortedLogs],
+  );
+
+  if (selectedSessionLog) {
+    return (
+      <HostSessionRawDetailView
+        hostName={hostName}
+        employeeId={resolvedEmployeeId}
+        log={selectedSessionLog}
+        matchedRow={matchedByLogId.get(selectedSessionLog.id)}
+        reportingRows={reportingRows}
+        brandIdToNameMap={brandIdToNameMap}
+        sessionOverride={rawOverrides[selectedSessionLog.id]}
+        isSavingOverride={isSavingOverride}
+        onToggleExcludeRaw={onToggleExcludeRaw}
+        onToggleIncludeRaw={onToggleIncludeRaw}
+        onResetSessionOverride={onResetSessionOverride}
+        onBackToHost={() => setSelectedSessionLogId(null)}
+        onBackToMonitoring={() => {
+          setSelectedSessionLogId(null);
+          onBack();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5 animate-fadeIn">
@@ -691,12 +739,17 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
 
       {/* Riwayat Sesi Live & Absensi Host */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <h3 className="text-sm font-black text-slate-900">
-              Riwayat Sesi Live &amp; Absensi Host
-            </h3>
+        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <h3 className="text-sm font-black text-slate-900">
+                Riwayat Sesi Live &amp; Absensi Host
+              </h3>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Klik tanggal sesi untuk melihat dan mengecek data raw Reporting Brand (bisa tandai jika bukan shift host ini).
+            </p>
           </div>
           <span className="text-[11px] font-mono font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-full">
             {sortedLogs.length} Sesi
@@ -766,8 +819,18 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
                   return (
                     <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="font-bold text-slate-900">{formatShortDate(log.date)}</div>
-                        <div className="text-[11px] text-slate-400">{log.shiftHours || "-"}</div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSessionLogId(log.id)}
+                          className="text-left group cursor-pointer"
+                          title="Klik untuk cek data raw Reporting Brand tanggal ini"
+                        >
+                          <div className="font-bold text-slate-900 group-hover:text-indigo-600 group-hover:underline inline-flex items-center gap-1 transition-colors">
+                            <span>{formatShortDate(log.date)}</span>
+                            <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-500 transition-colors" />
+                          </div>
+                          <div className="text-[11px] text-slate-400">{log.shiftHours || "-"}</div>
+                        </button>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="font-semibold text-slate-800">{log.brandHandled || "-"}</div>

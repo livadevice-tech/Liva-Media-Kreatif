@@ -11,11 +11,19 @@ export interface MatchedReportReference {
   gmv: number;
 }
 
+export interface HostRawOverrideEntry {
+  excludedReportIds?: string[];
+  includedReportIds?: string[];
+}
+
+export type HostRawOverrideMap = Record<string, HostRawOverrideEntry>;
+
 export interface MatchedAttendancePerformanceRow {
   log: AttendanceLog;
   platformBucket: "shopee" | "tiktok" | "other";
   matchType: "shift_exact" | "time_window" | "daily_prorata" | "unmatched";
   matchedReportCount: number;
+  matchedReportIds?: string[];
   matchedReports?: MatchedReportReference[];
   sharedHostCount: number;
   brandGmv: number;
@@ -444,15 +452,45 @@ function extractReportStartMinutes(row: BrandPerformanceLogEntry): number | null
 }
 
 /**
+ * Mengambil seluruh baris raw Reporting Brand (live) yang berada pada Tanggal + Brand + Platform
+ * yang sama dengan 1 sesi absensi host, diurutkan dari waktu live terbaru.
+ */
+export function getCandidateRawReportsForAttendanceLog(
+  log: AttendanceLog,
+  reportingRows: BrandPerformanceLogEntry[],
+  brandIdToNameMap: Record<string, string> = {},
+): BrandPerformanceLogEntry[] {
+  const targetDate = normalizeDateYMD(log.date);
+  const targetBrand = normalizeKey(log.brandHandled);
+  const targetPlat = resolveCheckoutPlatformBucket(log.platform);
+  if (!targetDate || !targetBrand) return [];
+
+  return reportingRows
+    .filter((row) => {
+      if (!isLiveReportEntry(row)) return false;
+      const rowDate = normalizeDateYMD(row.date || row.dateTime);
+      if (rowDate !== targetDate) return false;
+      const rowBrand = normalizeKey(row.brandName || brandIdToNameMap[row.brandId] || row.brandId);
+      if (rowBrand !== targetBrand) return false;
+      return resolveCheckoutPlatformBucket(row.platform) === targetPlat;
+    })
+    .sort((a, b) =>
+      String(b.dateTime || b.date || "").localeCompare(String(a.dateTime || a.date || "")),
+    );
+}
+
+/**
  * Mencocokkan data Reporting Brand (live) dengan log Absensi Host berdasarkan:
  * 1) Tanggal + Brand + Platform + Shift persis
  * 2) Tanggal + Brand + Platform + Jam live (dateTime) masuk rentang jam shift / checkInTime
  * 3) Fallback Pro-Rata Harian (bila file report brand berupa agregat harian tanpa jam/shift)
+ * Mendukung manual override per log absensi (excludedReportIds / includedReportIds).
  */
 export function matchReportingBrandWithAttendance(
   logs: AttendanceLog[],
   reportingRows: BrandPerformanceLogEntry[],
   brandIdToNameMap: Record<string, string> = {},
+  rawOverrides: HostRawOverrideMap = {},
 ): MatchedAttendancePerformanceRow[] {
   // Only attended logs (Present, Late, or has checkInTime) participate in sales attribution
   const attendedLogs = logs.filter(
@@ -499,6 +537,8 @@ export function matchReportingBrandWithAttendance(
           platformBucket: resolveCheckoutPlatformBucket(log.platform),
           matchType: "unmatched",
           matchedReportCount: 0,
+          matchedReportIds: [],
+          matchedReports: [],
           sharedHostCount: 1,
           brandGmv: 0,
           brandOrders: 0,
@@ -528,6 +568,14 @@ export function matchReportingBrandWithAttendance(
       const windowClaimants: string[] = [];
 
       for (const log of dayLogs) {
+        const override = rawOverrides[log.id];
+        if (override?.excludedReportIds?.includes(rep.id)) {
+          continue;
+        }
+        if (override?.includedReportIds?.includes(rep.id)) {
+          exactClaimants.push(log.id);
+          continue;
+        }
         const logShiftNorm = normalizeShiftCompact(log.shiftHours);
         if (repShiftNorm && logShiftNorm && repShiftNorm === logShiftNorm) {
           exactClaimants.push(log.id);
@@ -550,7 +598,8 @@ export function matchReportingBrandWithAttendance(
         reportClaimants.set(rep.id, { logIds: exactClaimants, matchType: "shift_exact" });
       } else if (windowClaimants.length > 0) {
         reportClaimants.set(rep.id, { logIds: windowClaimants, matchType: "time_window" });
-      } else {
+      } else if (!repShiftNorm && repStartMin === null) {
+        // Hanya report agregat harian (tanpa shift & tanpa jam live) yang dibagi pro-rata harian
         unclaimedReports.push(rep);
       }
     }
@@ -633,14 +682,20 @@ export function matchReportingBrandWithAttendance(
         }
       }
 
-      // 2. Distribute unclaimed daily reports pro-rata across logs on the same day+brand+platform
+      // 2. Distribute unclaimed daily reports pro-rata across non-excluded logs on the same day+brand+platform
       if (unclaimedReports.length > 0) {
-        const divisor = Math.max(1, dayLogs.length);
+        let addedUnclaimed = false;
         for (const rep of unclaimedReports) {
+          const eligibleLogs = dayLogs.filter(
+            (dl) => !rawOverrides[dl.id]?.excludedReportIds?.includes(rep.id),
+          );
+          if (!eligibleLogs.some((el) => el.id === log.id)) continue;
+          const divisor = Math.max(1, eligibleLogs.length);
           accumulateReportMetrics(rep, divisor);
+          maxSharedHostCount = Math.max(maxSharedHostCount, divisor);
+          addedUnclaimed = true;
         }
-        maxSharedHostCount = Math.max(maxSharedHostCount, divisor);
-        if (resolvedMatchType === "unmatched") {
+        if (addedUnclaimed && resolvedMatchType === "unmatched") {
           resolvedMatchType = "daily_prorata";
         }
       }
@@ -666,6 +721,7 @@ export function matchReportingBrandWithAttendance(
         platformBucket,
         matchType: resolvedMatchType,
         matchedReportCount,
+        matchedReportIds: matchedReports.map((r) => r.id),
         matchedReports,
         sharedHostCount: maxSharedHostCount,
         brandGmv: Math.round(brandGmv),

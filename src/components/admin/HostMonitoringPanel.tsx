@@ -22,13 +22,14 @@ import {
 } from "lucide-react";
 import type { AttendanceLog, HostEmployee } from "../../types";
 import type { BrandPerformanceLogEntry } from "../../shared/types/reporting";
-import { reportingBrandApi } from "../../api";
+import { reportingBrandApi, settingsApi } from "../../api";
 import { HostPerformanceDetailModal } from "./HostPerformanceDetailModal";
 import {
   type CheckoutFormConfig,
   resolveCheckoutPlatformBucket,
 } from "../../shared/utils/checkoutConfig";
 import {
+  type HostRawOverrideMap,
   buildHostDisciplineSummaries,
   buildHostPerformanceSummaries,
   buildReportingMatchedHostPerformance,
@@ -180,6 +181,8 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
   const [reportingRows, setReportingRows] = useState<BrandPerformanceLogEntry[]>([]);
   const [isLoadingReporting, setIsLoadingReporting] = useState(false);
   const [reportingError, setReportingError] = useState<string | null>(null);
+  const [rawOverrides, setRawOverrides] = useState<HostRawOverrideMap>({});
+  const [isSavingOverride, setIsSavingOverride] = useState(false);
   const [selectedDetailHost, setSelectedDetailHost] = useState<{
     hostId: string;
     hostName: string;
@@ -216,8 +219,68 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
   useEffect(() => {
     const controller = new AbortController();
     loadReportingData(controller.signal);
+    settingsApi
+      .get<HostRawOverrideMap>("liva_host_raw_overrides")
+      .then((res) => {
+        if (!controller.signal.aborted && res && typeof res === "object" && !Array.isArray(res)) {
+          setRawOverrides(res);
+        }
+      })
+      .catch(() => {
+        // Ignore if setting has not been created yet
+      });
     return () => controller.abort();
   }, []);
+
+  const persistRawOverrides = async (next: HostRawOverrideMap) => {
+    setRawOverrides(next);
+    setIsSavingOverride(true);
+    try {
+      await settingsApi.save("liva_host_raw_overrides", next);
+    } catch (err) {
+      console.warn("Gagal menyimpan penandaan raw host:", err);
+    } finally {
+      setIsSavingOverride(false);
+    }
+  };
+
+  const handleToggleExcludeRaw = (logId: string, reportId: string) => {
+    const current = rawOverrides[logId] || {};
+    const excluded = new Set(current.excludedReportIds || []);
+    const included = new Set(current.includedReportIds || []);
+    excluded.add(reportId);
+    included.delete(reportId);
+    const next: HostRawOverrideMap = {
+      ...rawOverrides,
+      [logId]: {
+        excludedReportIds: Array.from(excluded),
+        includedReportIds: Array.from(included),
+      },
+    };
+    void persistRawOverrides(next);
+  };
+
+  const handleToggleIncludeRaw = (logId: string, reportId: string) => {
+    const current = rawOverrides[logId] || {};
+    const excluded = new Set(current.excludedReportIds || []);
+    const included = new Set(current.includedReportIds || []);
+    excluded.delete(reportId);
+    included.add(reportId);
+    const next: HostRawOverrideMap = {
+      ...rawOverrides,
+      [logId]: {
+        excludedReportIds: Array.from(excluded),
+        includedReportIds: Array.from(included),
+      },
+    };
+    void persistRawOverrides(next);
+  };
+
+  const handleResetSessionOverride = (logId: string) => {
+    const next = { ...rawOverrides };
+    delete next[logId];
+    void persistRawOverrides(next);
+  };
 
   const brandIdToNameMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -310,10 +373,16 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
     });
   }, [filteredBaseLogs, platformFilter]);
 
-  // Match Reporting Brand rows with Attendance logs
+  // Match Reporting Brand rows with Attendance logs (respecting manual raw overrides)
   const reportingMatchedRows = useMemo(
-    () => matchReportingBrandWithAttendance(platformFilteredAttendedLogs, reportingRows, brandIdToNameMap),
-    [platformFilteredAttendedLogs, reportingRows, brandIdToNameMap],
+    () =>
+      matchReportingBrandWithAttendance(
+        platformFilteredAttendedLogs,
+        reportingRows,
+        brandIdToNameMap,
+        rawOverrides,
+      ),
+    [platformFilteredAttendedLogs, reportingRows, brandIdToNameMap, rawOverrides],
   );
 
   const reportingPerformanceByHost = useMemo(
@@ -517,6 +586,13 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
         disciplineSummary={detailHostData.disciplineSummary}
         matchedRows={detailHostData.matchedRows}
         allHostLogs={detailHostData.allHostLogs}
+        reportingRows={reportingRows}
+        brandIdToNameMap={brandIdToNameMap}
+        rawOverrides={rawOverrides}
+        isSavingOverride={isSavingOverride}
+        onToggleExcludeRaw={handleToggleExcludeRaw}
+        onToggleIncludeRaw={handleToggleIncludeRaw}
+        onResetSessionOverride={handleResetSessionOverride}
         onBack={() => setSelectedDetailHost(null)}
         onOpenCheckoutDetail={onOpenCheckoutDetail}
         onOpenAttendancePhoto={onOpenAttendancePhoto}

@@ -6,6 +6,7 @@ import {
   buildReportingMatchedHostPerformance,
   calculatePrepareLeadMinutes,
   extractCheckoutGmv,
+  getCandidateRawReportsForAttendanceLog,
   matchReportingBrandWithAttendance,
   parseNumericMetric,
 } from "../src/shared/utils/hostMonitoring";
@@ -397,4 +398,74 @@ test("calculatePrepareLeadMinutes and buildHostDisciplineSummaries evaluate >=30
   assert.equal(nadya.onTimeRate, 100);
   assert.equal(nadya.prepareRate, 0);
   assert.equal(nadya.grade, "Perlu Pembinaan");
+});
+
+test("matchReportingBrandWithAttendance respects manual excludedReportIds and includedReportIds overrides", () => {
+  const logs: AttendanceLog[] = [
+    {
+      id: "ovr-log-1",
+      hostId: "h1",
+      hostName: "Riska",
+      date: "2026-12-05",
+      platform: "Shopee Live",
+      brandHandled: "Alt Perfumery",
+      shiftHours: "Reg 2 (11.00-17.00)",
+      status: "Present",
+      checkInTime: "10:45:00",
+    } as AttendanceLog,
+  ];
+  const reportingRows: BrandPerformanceLogEntry[] = [
+    {
+      id: "raw-a",
+      brandName: "Alt Perfumery",
+      date: "2026-12-05",
+      dateTime: "2026-12-05 11:15:00",
+      platform: "Shopee Live",
+      reportType: "live",
+      gmv: 3000000,
+      orders: 20,
+      liveVisits: 500,
+    } as BrandPerformanceLogEntry,
+    {
+      id: "raw-b",
+      brandName: "Alt Perfumery",
+      date: "2026-12-05",
+      dateTime: "2026-12-05 16:45:00",
+      platform: "Shopee Live",
+      reportType: "live",
+      gmv: 1500000,
+      orders: 10,
+      liveVisits: 250,
+    } as BrandPerformanceLogEntry,
+    {
+      id: "raw-c",
+      brandName: "Alt Perfumery",
+      date: "2026-12-05",
+      dateTime: "2026-12-05 21:00:00",
+      platform: "Shopee Live",
+      reportType: "live",
+      gmv: 500000,
+      orders: 5,
+      liveVisits: 100,
+    } as BrandPerformanceLogEntry,
+  ];
+
+  // Candidate raw list returns all 3 rows for that date + brand + platform
+  const candidates = getCandidateRawReportsForAttendanceLog(logs[0], reportingRows);
+  assert.equal(candidates.length, 3);
+
+  // Without overrides: raw-a and raw-b match Reg 2 (11.00-17.00) -> 4.5M
+  const baseMatch = matchReportingBrandWithAttendance(logs, reportingRows);
+  assert.equal(baseMatch[0].brandGmv, 4500000);
+  assert.deepEqual(baseMatch[0].matchedReportIds?.sort(), ["raw-a", "raw-b"]);
+
+  // Exclude raw-b ("Bukan Shift Host Ini") & include raw-c ("Tandai Milik Host Ini") -> 3M + 0.5M = 3.5M
+  const overridden = matchReportingBrandWithAttendance(logs, reportingRows, {}, {
+    "ovr-log-1": {
+      excludedReportIds: ["raw-b"],
+      includedReportIds: ["raw-c"],
+    },
+  });
+  assert.equal(overridden[0].brandGmv, 3500000);
+  assert.deepEqual(overridden[0].matchedReportIds?.sort(), ["raw-a", "raw-c"]);
 });
