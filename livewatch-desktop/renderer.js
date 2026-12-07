@@ -128,6 +128,7 @@ function renderStreamGrid() {
             <span class="tile-title" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span>
           </div>
           <div class="tile-controls">
+            <button class="tile-btn unmuted" data-tile-action="fit" data-id="${s.id}" title="Fit Video Full / Mode Web Chat">Fit</button>
             <button class="tile-btn" data-tile-action="mute" data-id="${s.id}" title="Mute / Unmute">Mute</button>
             <button class="tile-btn" data-tile-action="reload" data-id="${s.id}" title="Reload">↻</button>
             <button class="tile-btn" data-tile-action="focus" data-id="${s.id}" title="Perbesar">⤢</button>
@@ -153,7 +154,7 @@ function renderStreamGrid() {
           .insertCSS(
             `
             html, body {
-              overflow-x: hidden !important;
+              overflow: hidden !important;
               background: #000 !important;
               margin: 0 !important;
               padding: 0 !important;
@@ -163,18 +164,64 @@ function renderStreamGrid() {
               width: 0 !important;
               height: 0 !important;
             }
-            [data-e2e="nav-sidebar"],
-            [class*="DivSideNavContainer"],
-            [class*="SideNavContainer"],
-            [class*="DownloadApp"],
-            [class*="AppBanner"],
-            aside {
-              display: none !important;
-              width: 0 !important;
-            }
-            video {
+            html[data-liva-fit="on"] video[data-liva-main-video="1"] {
+              position: fixed !important;
+              top: 0 !important;
+              left: 0 !important;
+              width: 100vw !important;
+              height: 100vh !important;
+              max-width: 100vw !important;
+              max-height: 100vh !important;
               object-fit: cover !important;
+              z-index: 2147483640 !important;
+              background: #000 !important;
+              transform: none !important;
             }
+          `,
+          )
+          .catch(() => {});
+
+        // Automatically detect playing live <video> and fit it 100% edge-to-edge inside the 9:16 tile
+        webview
+          .executeJavaScript(
+            `
+            (function() {
+              window.__livaFitEnabled = true;
+              function applyLivaVideoFit() {
+                if (!window.__livaFitEnabled) {
+                  document.documentElement.removeAttribute("data-liva-fit");
+                  return;
+                }
+                const videos = Array.from(document.querySelectorAll("video"));
+                let best = null;
+                let bestScore = 0;
+                for (const v of videos) {
+                  const rect = v.getBoundingClientRect();
+                  const score = (v.videoWidth || rect.width) * (v.videoHeight || rect.height);
+                  if (score > bestScore && (v.readyState >= 1 || v.videoWidth > 0)) {
+                    best = v;
+                    bestScore = score;
+                  }
+                }
+                for (const v of videos) {
+                  if (v === best) {
+                    v.setAttribute("data-liva-main-video", "1");
+                  } else {
+                    v.removeAttribute("data-liva-main-video");
+                  }
+                }
+                if (best) {
+                  document.documentElement.setAttribute("data-liva-fit", "on");
+                } else {
+                  document.documentElement.removeAttribute("data-liva-fit");
+                }
+              }
+              window.__applyLivaVideoFit = applyLivaVideoFit;
+              applyLivaVideoFit();
+              if (!window.__livaFitTimer) {
+                window.__livaFitTimer = setInterval(applyLivaVideoFit, 1200);
+              }
+            })();
           `,
           )
           .catch(() => {});
@@ -318,7 +365,17 @@ async function init() {
     const tile = btn.closest(".stream-tile");
     const webview = tile?.querySelector("webview");
 
-    if (tileAction === "mute" && webview) {
+    if (tileAction === "fit" && webview) {
+      const currentlyFit = btn.classList.contains("unmuted");
+      const nextFit = !currentlyFit;
+      btn.classList.toggle("unmuted", nextFit);
+      btn.textContent = nextFit ? "Fit" : "Web";
+      webview
+        .executeJavaScript(
+          `window.__livaFitEnabled = ${nextFit ? "true" : "false"}; if (window.__applyLivaVideoFit) window.__applyLivaVideoFit();`,
+        )
+        .catch(() => {});
+    } else if (tileAction === "mute" && webview) {
       const currentlyMuted = webview.isAudioMuted();
       webview.setAudioMuted(!currentlyMuted);
       btn.textContent = currentlyMuted ? "Suara ON" : "Mute";
