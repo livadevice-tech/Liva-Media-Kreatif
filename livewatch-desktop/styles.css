@@ -453,6 +453,7 @@ select:focus {
 }
 
 .stream-tile {
+  container-type: inline-size;
   background: #161b29;
   border: 1px solid #283147;
   border-radius: 16px;
@@ -476,19 +477,23 @@ select:focus {
 }
 
 .tile-header {
-  padding: 10px 12px 6px;
+  padding: 9px 10px 6px;
   background: #161b29;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .tile-platform-brand {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 .platform-icon-dot {
@@ -516,27 +521,31 @@ select:focus {
 }
 
 .platform-label-text {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.2px;
   color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tile-subheader {
-  padding: 0 12px 9px;
+  padding: 0 10px 8px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  min-width: 0;
 }
 
 .tile-avatar {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: linear-gradient(135deg, #334155, #1e293b);
   border: 1px solid #475569;
   color: #f1f5f9;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 900;
   display: inline-flex;
   align-items: center;
@@ -545,18 +554,19 @@ select:focus {
 }
 
 .tile-account-name {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   color: #e2e8f0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .tile-controls {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex-shrink: 0;
 }
 
@@ -564,10 +574,12 @@ select:focus {
   background: #232b3e;
   border: 1px solid #33405c;
   color: #cbd5e1;
-  border-radius: 7px;
-  padding: 4px 8px;
-  font-size: 10.5px;
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 10px;
   font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -637,18 +649,20 @@ select:focus {
 }
 
 .tile-footer {
-  padding: 9px 12px 11px;
+  padding: 8px 10px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   background: #161b29;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .tile-footer-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: 1;
   min-width: 0;
 }
@@ -656,7 +670,7 @@ select:focus {
 .tile-footer-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
@@ -664,12 +678,13 @@ select:focus {
   background: transparent;
   border: none;
   color: #e2e8f0;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   cursor: pointer;
   padding: 2px 4px;
   border-radius: 5px;
   line-height: 1;
+  flex-shrink: 0;
 }
 
 .player-icon-btn:hover {
@@ -680,8 +695,9 @@ select:focus {
 .volume-slider {
   -webkit-appearance: none;
   appearance: none;
-  width: 72px;
-  max-width: 100%;
+  flex: 1 1 40px;
+  min-width: 28px;
+  max-width: 72px;
   height: 4px;
   border-radius: 999px;
   background: #334155;
@@ -689,6 +705,22 @@ select:focus {
   padding: 0;
   border: none;
   cursor: pointer;
+}
+
+@container (max-width: 255px) {
+  .platform-label-text {
+    display: none;
+  }
+  .tile-btn {
+    padding: 3px 5px;
+    font-size: 9.5px;
+  }
+}
+
+@container (max-width: 205px) {
+  .quality-pill {
+    display: none;
+  }
 }
 
 .volume-slider::-webkit-slider-thumb {
