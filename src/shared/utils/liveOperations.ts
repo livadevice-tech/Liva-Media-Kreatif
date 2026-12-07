@@ -109,8 +109,24 @@ export function normalizeLiveOperationStreams(raw: unknown): LiveOperationStream
     .sort((a, b) => a.order - b.order);
 }
 
+function parseShiftWindowMinutes(timeSlot?: string): { startMin: number; endMin: number } | null {
+  const raw = String(timeSlot || "");
+  const m = raw.match(/(\d{1,2})[:.](\d{2})\s*[-–]\s*(\d{1,2})[:.](\d{2})/);
+  if (!m) return null;
+  const startMin = Number(m[1]) * 60 + Number(m[2]);
+  let endMin = Number(m[3]) * 60 + Number(m[4]);
+  if (endMin <= startMin) endMin += 24 * 60;
+  return { startMin, endMin };
+}
+
+function parseClockToMinutes(clock?: string): number {
+  const m = String(clock || "").match(/(\d{1,2})[:.](\d{2})/);
+  if (!m) return -1;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
 /**
- * Resolves the currently active (checked-in & not checked-out) or scheduled host
+ * Resolves the currently active (checked-in & not checked-out) or current/upcoming scheduled host
  * for a given LiveOperationStream on todayYmd.
  */
 export function resolveOnAirHostForStream(
@@ -118,6 +134,7 @@ export function resolveOnAirHostForStream(
   logs: AttendanceLog[],
   schedules: ShiftSchedule[],
   todayYmd: string,
+  now: Date = new Date(),
 ): OnAirHostInfo | null {
   const targetBrand = String(stream.brandName || stream.name || "")
     .trim()
@@ -135,15 +152,21 @@ export function resolveOnAirHostForStream(
     return resolveCheckoutPlatformBucket(platform) === stream.platform;
   };
 
-  // 1. Prioritize host currently Checked-In today and NOT yet Checked-Out
-  const activeLog = logs.find((l) => {
-    const d = String(l.date || "").split("T")[0];
-    if (d !== todayYmd) return false;
-    if (!l.checkInTime || l.checkOutTime) return false;
-    return matchesBrandAndPlatform(l.brandHandled, l.platform);
-  });
+  // 1. Prioritize latest host currently Checked-In today and NOT yet Checked-Out
+  const activeLogs = logs
+    .filter((l) => {
+      const d = String(l.date || "").split("T")[0];
+      if (d !== todayYmd) return false;
+      const checkIn = String(l.checkInTime || "").trim();
+      const checkOut = String(l.checkOutTime || "").trim();
+      if (!checkIn || checkIn === "-") return false;
+      if (checkOut && checkOut !== "-") return false;
+      return matchesBrandAndPlatform(l.brandHandled, l.platform);
+    })
+    .sort((a, b) => parseClockToMinutes(b.checkInTime) - parseClockToMinutes(a.checkInTime));
 
-  if (activeLog) {
+  if (activeLogs.length > 0) {
+    const activeLog = activeLogs[0];
     return {
       hostName: activeLog.hostName || "Host",
       employeeId: activeLog.employeeId,
@@ -153,19 +176,55 @@ export function resolveOnAirHostForStream(
     };
   }
 
-  // 2. Fallback: scheduled host today for that brand + platform
-  const todaySched = schedules.find((s) => {
+  // 2. Fallback: pick the CURRENTLY RUNNING shift schedule (or nearest upcoming shift) today
+  const todayScheds = schedules.filter((s) => {
     const d = String(s.date || "").split("T")[0];
     if (d !== todayYmd) return false;
     return matchesBrandAndPlatform(s.brand, s.platform);
   });
 
-  if (todaySched) {
-    return {
-      hostName: todaySched.hostName || "Host",
-      shiftHours: todaySched.timeSlot,
-      status: "scheduled",
-    };
+  if (todayScheds.length > 0) {
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const withWindow = todayScheds.map((s) => ({
+      s,
+      win: parseShiftWindowMinutes(s.timeSlot),
+    }));
+
+    // 2a. Currently active shift window (including 30m prepare window before start)
+    const current = withWindow.find(
+      ({ win }) => win && nowMin >= win.startMin - 30 && nowMin <= win.endMin,
+    );
+    if (current) {
+      return {
+        hostName: current.s.hostName || "Host",
+        shiftHours: current.s.timeSlot,
+        status: "scheduled",
+      };
+    }
+
+    // 2b. Earliest upcoming shift today
+    const upcoming = withWindow
+      .filter(({ win }) => win && win.startMin > nowMin)
+      .sort((a, b) => (a.win!.startMin - b.win!.startMin))[0];
+    if (upcoming) {
+      return {
+        hostName: upcoming.s.hostName || "Host",
+        shiftHours: upcoming.s.timeSlot,
+        status: "scheduled",
+      };
+    }
+
+    // 2c. Otherwise most recent shift of the day
+    const latest = withWindow.sort(
+      (a, b) => (b.win?.endMin ?? -1) - (a.win?.endMin ?? -1),
+    )[0];
+    if (latest) {
+      return {
+        hostName: latest.s.hostName || "Host",
+        shiftHours: latest.s.timeSlot,
+        status: "scheduled",
+      };
+    }
   }
 
   return null;
