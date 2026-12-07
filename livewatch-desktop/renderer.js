@@ -1,6 +1,8 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
+const UI_BUILD_VERSION = "1.0.9";
+const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
 let desktopUserAgent = "";
@@ -534,26 +536,65 @@ async function init() {
 
   document.getElementById("btnSyncServer").addEventListener("click", syncFromLivaServer);
 
-  // Auto-Update UI wiring
+  // Instant OTA UI Update + Desktop Updater wiring
   const btnCheckUpdate = document.getElementById("btnCheckUpdate");
   const updateBanner = document.getElementById("updateBanner");
   const updateBannerText = document.getElementById("updateBannerText");
   const btnInstallUpdate = document.getElementById("btnInstallUpdate");
+  let pendingUiReload = false;
 
-  if (window.liveWatchBridge?.getVersion && btnCheckUpdate) {
-    const ver = await window.liveWatchBridge.getVersion();
-    btnCheckUpdate.textContent = `v${ver} • Cek Update`;
+  if (btnCheckUpdate) {
+    btnCheckUpdate.textContent = `v${UI_BUILD_VERSION} • Update Instan`;
   }
 
+  async function checkRemoteUiVersion(silent = true) {
+    try {
+      const res = await fetch(`${REMOTE_VERSION_URL}?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return false;
+      const data = await res.json();
+      const latestUi = String(data?.uiVersion || "").trim();
+      if (latestUi && latestUi !== UI_BUILD_VERSION) {
+        pendingUiReload = true;
+        updateBanner.style.display = "flex";
+        updateBannerText.textContent = `Update baru v${latestUi} tersedia! Klik Update Instan (tanpa close / install ulang).`;
+        btnInstallUpdate.textContent = "Update Instan";
+        btnInstallUpdate.disabled = false;
+        if (btnCheckUpdate) btnCheckUpdate.textContent = `Update v${latestUi}`;
+        return true;
+      }
+      if (!silent && btnCheckUpdate) {
+        btnCheckUpdate.textContent = `v${UI_BUILD_VERSION} • Terbaru`;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  // Check remote UI version automatically every 2 minutes
+  setTimeout(() => void checkRemoteUiVersion(true), 4000);
+  setInterval(() => void checkRemoteUiVersion(true), 120000);
+
   btnCheckUpdate?.addEventListener("click", async () => {
-    btnCheckUpdate.textContent = "Mengecek...";
-    const res = await window.liveWatchBridge?.checkForUpdate();
-    if (res?.devMode) {
-      btnCheckUpdate.textContent = `v${res.version} (Dev)`;
+    btnCheckUpdate.textContent = "Memperbarui...";
+    const hasUiUpdate = await checkRemoteUiVersion(false);
+    if (hasUiUpdate && window.liveWatchBridge?.reloadUi) {
+      await window.liveWatchBridge.reloadUi();
+      return;
+    }
+    if (window.liveWatchBridge?.reloadUi && !hasUiUpdate) {
+      // Allow quick manual refresh to ensure latest remote UI is loaded
+      btnCheckUpdate.textContent = `v${UI_BUILD_VERSION} • Terbaru`;
     }
   });
 
   btnInstallUpdate?.addEventListener("click", () => {
+    if (pendingUiReload && window.liveWatchBridge?.reloadUi) {
+      btnInstallUpdate.textContent = "Memperbarui...";
+      btnInstallUpdate.disabled = true;
+      void window.liveWatchBridge.reloadUi();
+      return;
+    }
     window.liveWatchBridge?.installUpdate();
   });
 

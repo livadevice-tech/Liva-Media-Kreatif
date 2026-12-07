@@ -9,6 +9,7 @@ try {
 }
 
 const SHARED_PARTITION = "persist:livewatch";
+const REMOTE_UI_URL = "https://system.livaagency.com/livewatch-ui/index.html";
 const DESKTOP_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 const MOBILE_USER_AGENT =
@@ -34,7 +35,21 @@ function createMainWindow() {
   });
 
   mainWindow.maximize();
-  mainWindow.loadFile(path.join(__dirname, "index.html"));
+
+  // Load hosted UI from Liva server for instant zero-reinstall updates, fallback to bundled local UI if offline
+  const loadLocalFallback = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.loadFile(path.join(__dirname, "index.html"));
+    }
+  };
+
+  mainWindow.webContents.once("did-fail-load", (_e, errorCode, _desc, validatedURL) => {
+    if (validatedURL && validatedURL.startsWith(REMOTE_UI_URL) && errorCode !== -3) {
+      loadLocalFallback();
+    }
+  });
+
+  mainWindow.loadURL(`${REMOTE_UI_URL}?t=${Date.now()}`).catch(loadLocalFallback);
 
   mainWindow.on("closed", () => {
     mainWindow = null;
@@ -110,6 +125,18 @@ ipcMain.handle("livewatch:open-login", (_event, platform) => {
 ipcMain.handle("livewatch:get-user-agent", () => DESKTOP_USER_AGENT);
 ipcMain.handle("livewatch:get-mobile-user-agent", () => MOBILE_USER_AGENT);
 ipcMain.handle("livewatch:get-version", () => app.getVersion());
+
+ipcMain.handle("livewatch:reload-ui", async () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
+  try {
+    await mainWindow.webContents.session.clearCache();
+    await mainWindow.loadURL(`${REMOTE_UI_URL}?t=${Date.now()}`);
+    return { ok: true };
+  } catch {
+    mainWindow.loadFile(path.join(__dirname, "index.html"));
+    return { ok: false };
+  }
+});
 
 function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {

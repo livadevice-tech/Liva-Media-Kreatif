@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("liveWatchBridge", {
   getUserAgent: () => ipcRenderer.invoke("livewatch:get-user-agent"),
   getMobileUserAgent: () => ipcRenderer.invoke("livewatch:get-mobile-user-agent"),
   getVersion: () => ipcRenderer.invoke("livewatch:get-version"),
+  reloadUi: () => ipcRenderer.invoke("livewatch:reload-ui"),
   syncServer: (payload) => ipcRenderer.invoke("livewatch:sync-server", payload),
   checkForUpdate: () => ipcRenderer.invoke("livewatch:check-update"),
   installUpdate: () => ipcRenderer.invoke("livewatch:install-update"),

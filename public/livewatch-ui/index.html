@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Liva LiveWatch — Multi-Stream Dashboard</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Left Sidebar -->
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-header">
+          <div class="brand-wrap">
+            <div class="brand-logo">LW</div>
+            <div>
+              <div class="brand-title">LIVA LIVEWATCH</div>
+              <div class="brand-sub">Multi-Stream Monitor</div>
+            </div>
+          </div>
+          <div class="platform-auth-btns">
+            <button
+              id="btnLoginTiktok"
+              class="icon-pill tiktok"
+              title="Login Penonton TikTok (opsional)"
+            >
+              TT
+            </button>
+            <button
+              id="btnLoginShopee"
+              class="icon-pill shopee"
+              title="Login Penonton Shopee (1x jika Shopee meminta login)"
+            >
+              SP
+            </button>
+          </div>
+        </div>
+
+        <!-- Sync with Liva Server -->
+        <div class="panel-card">
+          <div class="panel-heading">
+            <span>SYNC SERVER LIVA</span>
+            <span id="syncBadge" class="badge-muted">Lokal</span>
+          </div>
+          <div class="form-group">
+            <input
+              id="livaServerUrl"
+              type="text"
+              placeholder="https://system.livaagency.com"
+              value="https://system.livaagency.com"
+            />
+          </div>
+          <div class="form-row-2">
+            <input id="livaUsername" type="text" placeholder="Username Admin" />
+            <input id="livaPassword" type="password" placeholder="Password" />
+          </div>
+          <button id="btnSyncServer" class="btn btn-secondary" type="button">
+            Sync Daftar Stream dari Liva
+          </button>
+          <div id="syncStatusText" class="helper-text"></div>
+        </div>
+
+        <!-- Add New Stream -->
+        <form id="addStreamForm" class="panel-card">
+          <div class="panel-heading">
+            <span>TAMBAH STREAM BARU</span>
+          </div>
+          <div class="form-group">
+            <label>Pilih Platform</label>
+            <select id="streamPlatform">
+              <option value="auto">Otomatis (Disarankan)</option>
+              <option value="tiktok">TikTok Live</option>
+              <option value="shopee">Shopee Live</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Judul / Nama Layar</label>
+            <input id="streamName" type="text" placeholder="Contoh: RHC PUSAT / SARIAYU 2" required />
+          </div>
+          <div class="form-group">
+            <label>Link Live / @Username TikTok</label>
+            <input
+              id="streamUrl"
+              type="text"
+              placeholder="@username atau https://live.shopee.co.id/..."
+              required
+            />
+          </div>
+          <button class="btn btn-primary" type="submit">+ Tambah &amp; Tonton</button>
+        </form>
+
+        <!-- Saved Stream List -->
+        <div class="panel-card list-card">
+          <div class="panel-heading">
+            <span>RIWAYAT &amp; DAFTAR AKUN</span>
+            <span id="savedCount" class="badge-count">0</span>
+          </div>
+          <div id="savedStreamsList" class="saved-list"></div>
+        </div>
+      </aside>
+
+      <!-- Main Stage -->
+      <main class="main-stage">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button id="btnToggleSidebar" class="btn-tool" title="Tampilkan / Sembunyikan Sidebar">
+              ☰ Menu
+            </button>
+            <span id="activeWallBadge" class="status-pill">0 Layar Aktif</span>
+            <button id="btnCheckUpdate" class="btn-tool" type="button" title="Periksa & terapkan update terbaru tanpa install ulang">
+              v1.0.9 • Update Instan
+            </button>
+          </div>
+
+          <div class="topbar-right">
+            <label class="cols-picker">
+              <span>Grid:</span>
+              <select id="gridColsSelect">
+                <option value="3">3 per baris</option>
+                <option value="4">4 per baris</option>
+                <option value="5" selected>5 per baris</option>
+                <option value="6">6 per baris</option>
+              </select>
+            </label>
+            <button id="btnMuteAll" class="btn-tool" type="button">Mute Semua</button>
+            <button id="btnReloadAll" class="btn-tool" type="button">Reload Semua</button>
+            <button id="btnClearWall" class="btn-tool danger" type="button">Bersihkan Layar</button>
+          </div>
+        </header>
+
+        <div id="updateBanner" class="update-banner" style="display: none;">
+          <span id="updateBannerText">Pembaruan tersedia!</span>
+          <button id="btnInstallUpdate" class="btn-update" type="button">Update &amp; Restart</button>
+        </div>
+
+        <section id="streamGrid" class="stream-grid cols-5"></section>
+      </main>
+    </div>
+
+    <script src="renderer.js"></script>
+  </body>
+</html>
