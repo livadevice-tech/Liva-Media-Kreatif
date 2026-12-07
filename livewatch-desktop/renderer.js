@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.24";
+const UI_BUILD_VERSION = "1.0.25";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -324,6 +324,9 @@ function renderStreamGrid() {
               let lastTaggedMedia = null;
               let lastVideoTime = -1;
               let stallTicks = 0;
+              let hadVideoOnce = false;
+              let emptyVideoTicks = 0;
+              let lastRetryBtnClickAt = 0;
 
               function collectMedia(root, outVideos, outCanvases) {
                 try {
@@ -404,16 +407,38 @@ function renderStreamGrid() {
                   }
                 }
                 if (!best) {
-                  const btns = document.querySelectorAll('button, [role="button"]');
-                  for (const b of btns) {
-                    const txt = (b.textContent || "").trim().toLowerCase();
-                    if (txt === "watch live" || txt === "tonton live" || txt === "play") {
-                      b.click();
-                      break;
+                  // Auto-click in-player TikTok/Shopee "Refresh / Retry / Watch LIVE" buttons (zero page reload, Akamai-safe)
+                  const nowTs = Date.now();
+                  if (nowTs - lastRetryBtnClickAt > 10000) {
+                    const retryCandidates = document.querySelectorAll(
+                      'button, [role="button"], [aria-label*="refresh" i], [aria-label*="reload" i], [aria-label*="retry" i], [class*="Refresh" i], [class*="Retry" i]'
+                    );
+                    for (const b of retryCandidates) {
+                      const txt = (b.textContent || "").trim().toLowerCase();
+                      const aria = (b.getAttribute("aria-label") || "").trim().toLowerCase();
+                      const isRetryMatch =
+                        txt === "watch live" ||
+                        txt === "tonton live" ||
+                        txt === "play" ||
+                        txt === "refresh" ||
+                        txt === "retry" ||
+                        txt === "reload" ||
+                        txt === "muat ulang" ||
+                        txt === "coba lagi" ||
+                        aria.includes("refresh") ||
+                        aria.includes("retry") ||
+                        aria.includes("reload");
+                      if (isRetryMatch) {
+                        lastRetryBtnClickAt = nowTs;
+                        b.click();
+                        break;
+                      }
                     }
                   }
                 }
                 if (best) {
+                  hadVideoOnce = true;
+                  emptyVideoTicks = 0;
                   document.querySelectorAll('[data-liva-keep="1"]').forEach((el) => el.removeAttribute("data-liva-keep"));
                   document.querySelectorAll('[data-liva-main-video="1"]').forEach((el) => el.removeAttribute("data-liva-main-video"));
                   best.setAttribute("data-liva-main-video", "1");
@@ -427,6 +452,13 @@ function renderStreamGrid() {
                 } else {
                   lastTaggedMedia = null;
                   document.documentElement.removeAttribute("data-liva-fit");
+                  if (hadVideoOnce && !window.__livaUserPaused) {
+                    emptyVideoTicks++;
+                    if (emptyVideoTicks >= 14) {
+                      emptyVideoTicks = 0;
+                      window.__livaNeedsSoftReload = true;
+                    }
+                  }
                 }
               }
 
@@ -707,12 +739,13 @@ function renderStreamGrid() {
             )
             .then((info) => {
               if (!info) return;
-              // Gently recover frozen Shopee Live stream (at most once per 45s)
-              if (info.needsSoftReload && s.platform === "shopee") {
+              // Gently recover frozen Shopee Live (cooldown 45s) or dropped TikTok stream (strict cooldown 120s, Akamai-safe)
+              if (info.needsSoftReload && !guardEl?.classList.contains("show")) {
+                const cooldownMs = s.platform === "shopee" ? 45000 : 120000;
                 const lastRecover = Number(webview.dataset.lastFreezeRecover || "0");
-                if (Date.now() - lastRecover > 45000) {
+                if (Date.now() - lastRecover > cooldownMs) {
                   webview.dataset.lastFreezeRecover = String(Date.now());
-                  webview.reload();
+                  webview.loadURL(s.url).catch(() => webview.reload());
                   return;
                 }
               }
