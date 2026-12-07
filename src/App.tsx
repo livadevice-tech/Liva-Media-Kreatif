@@ -14661,7 +14661,7 @@ export default function App() {
                     brands={
                       clientBrands.length > 0
                         ? clientBrands.filter((b) => b.isActive !== false).map((b) => b.name)
-                        : activeBrands
+                        : brands
                     }
                     canEdit={canEditTab("live_operations")}
                   />
