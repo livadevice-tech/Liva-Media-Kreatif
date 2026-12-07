@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.28";
+const UI_BUILD_VERSION = "1.0.29";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 const REMOTE_STREAMS_API_URL = "https://system.livaagency.com/api/settings/liva_live_operations_streams";
 
@@ -152,9 +152,9 @@ function renderStreamGrid() {
           </div>
         </div>
         <div class="tile-stage">
-          <div class="tile-live-overlay">
+          <div class="tile-live-overlay" data-tile-live-overlay="${s.id}">
             <span class="tile-duration-pill" data-tile-duration="${s.id}" title="Durasi Live">00:00:00</span>
-            <div class="tile-live-pill">
+            <div class="tile-live-pill" data-tile-live-pill="${s.id}">
               <span>▶</span>
               <span>LIVE</span>
             </div>
@@ -162,8 +162,9 @@ function renderStreamGrid() {
           <span class="tile-viewers-overlay" data-tile-viewers="${s.id}" style="display:none" title="Penonton Aktif">👁 --</span>
           <div class="tile-comment-overlay" data-tile-comment="${s.id}" style="display:none" title="Komentar Terbaru"></div>
           <div class="tile-offline-guard" data-tile-guard="${s.id}">
-            <div class="tile-offline-title">Akun Belum / Selesai Live</div>
-            <div class="tile-offline-sub">TikTok mencoba pindah ke live lain. Layar dikunci ke <strong>${escapeHtml(s.name)}</strong>.</div>
+            <div class="tile-state-icon" data-tile-guard-icon="${s.id}">📺</div>
+            <div class="tile-offline-title" data-tile-guard-title="${s.id}">Sedang Tidak Ada Live</div>
+            <div class="tile-offline-sub" data-tile-guard-sub="${s.id}"><strong>${escapeHtml(s.name)}</strong> saat ini sedang tidak melakukan siaran live.</div>
             <button class="tile-offline-btn" type="button" data-tile-action="reset-url" data-id="${s.id}">↻ Cek Ulang Live</button>
           </div>
         </div>
@@ -179,6 +180,48 @@ function renderStreamGrid() {
 
       const stage = tile.querySelector(".tile-stage");
       const guardEl = tile.querySelector(`[data-tile-guard="${s.id}"]`);
+      const guardIconEl = tile.querySelector(`[data-tile-guard-icon="${s.id}"]`);
+      const guardTitleEl = tile.querySelector(`[data-tile-guard-title="${s.id}"]`);
+      const guardSubEl = tile.querySelector(`[data-tile-guard-sub="${s.id}"]`);
+      const liveOverlayEl = tile.querySelector(`[data-tile-live-overlay="${s.id}"]`);
+      const livePillEl = tile.querySelector(`[data-tile-live-pill="${s.id}"]`);
+
+      const applyStreamVisualState = (state) => {
+        if (!guardEl) return;
+        if (state === "paused") {
+          guardEl.classList.add("show", "state-paused");
+          if (guardIconEl) guardIconEl.textContent = "⏸";
+          if (guardTitleEl) guardTitleEl.textContent = "Live Sedang di Jeda";
+          if (guardSubEl) {
+            guardSubEl.innerHTML = `Siaran <strong>${escapeHtml(s.name)}</strong> sedang dijeda sementara.`;
+          }
+          if (liveOverlayEl) liveOverlayEl.style.display = "inline-flex";
+          if (livePillEl) {
+            livePillEl.classList.add("paused");
+            livePillEl.innerHTML = "<span>⏸</span><span>JEDA</span>";
+          }
+        } else if (state === "offline") {
+          guardEl.classList.add("show");
+          guardEl.classList.remove("state-paused");
+          if (guardIconEl) guardIconEl.textContent = "📺";
+          if (guardTitleEl) guardTitleEl.textContent = "Sedang Tidak Ada Live";
+          if (guardSubEl) {
+            guardSubEl.innerHTML = `<strong>${escapeHtml(s.name)}</strong> saat ini sedang tidak melakukan siaran live.`;
+          }
+          if (liveOverlayEl) liveOverlayEl.style.display = "none";
+          const vEl = tile.querySelector(`[data-tile-viewers="${s.id}"]`);
+          const cEl = tile.querySelector(`[data-tile-comment="${s.id}"]`);
+          if (vEl) vEl.style.display = "none";
+          if (cEl) cEl.style.display = "none";
+        } else {
+          guardEl.classList.remove("show", "state-paused");
+          if (liveOverlayEl) liveOverlayEl.style.display = "inline-flex";
+          if (livePillEl) {
+            livePillEl.classList.remove("paused");
+            livePillEl.innerHTML = "<span>▶</span><span>LIVE</span>";
+          }
+        }
+      };
       const webview = document.createElement("webview");
       webview.className = "tile-webview";
       webview.setAttribute("partition", SHARED_PARTITION);
@@ -219,7 +262,7 @@ function renderStreamGrid() {
           }
         }
         if (drifted) {
-          guardEl?.classList.add("show");
+          applyStreamVisualState("offline");
           webview.setAudioMuted(true);
           webview
             .executeJavaScript(
@@ -227,7 +270,7 @@ function renderStreamGrid() {
             )
             .catch(() => {});
         } else {
-          guardEl?.classList.remove("show");
+          applyStreamVisualState("live");
         }
       };
 
@@ -819,6 +862,47 @@ function renderStreamGrid() {
                 const needsSoftReload = Boolean(window.__livaNeedsSoftReload);
                 if (needsSoftReload) window.__livaNeedsSoftReload = false;
 
+                // 6) Detect live / paused / offline status cleanly from DOM + media state
+                let streamState = "loading";
+                const hasPlayingMedia =
+                  (media && media.tagName === "VIDEO" && media.videoWidth > 0 && media.readyState >= 2) ||
+                  (media && media.tagName === "CANVAS" && media.width >= 180);
+
+                const bodyTextLower = (document.body?.innerText || "").toLowerCase().slice(0, 4000);
+                const isPausedText =
+                  bodyTextLower.includes("live is paused") ||
+                  bodyTextLower.includes("live sedang dijeda") ||
+                  bodyTextLower.includes("sedang dijeda") ||
+                  bodyTextLower.includes("siaran dijeda") ||
+                  bodyTextLower.includes("live dijeda") ||
+                  bodyTextLower.includes("host paused") ||
+                  bodyTextLower.includes("temporarily paused") ||
+                  bodyTextLower.includes("akan segera kembali") ||
+                  bodyTextLower.includes("be right back");
+
+                const isOfflineText =
+                  bodyTextLower.includes("live has ended") ||
+                  bodyTextLower.includes("live telah berakhir") ||
+                  bodyTextLower.includes("siaran langsung berakhir") ||
+                  bodyTextLower.includes("siaran telah berakhir") ||
+                  bodyTextLower.includes("siaran berakhir") ||
+                  bodyTextLower.includes("live berakhir") ||
+                  bodyTextLower.includes("live selesai") ||
+                  bodyTextLower.includes("stream has ended") ||
+                  bodyTextLower.includes("tidak sedang live") ||
+                  bodyTextLower.includes("isn't live") ||
+                  bodyTextLower.includes("not live right now") ||
+                  bodyTextLower.includes("live yang direkomendasikan") ||
+                  bodyTextLower.includes("recommended live");
+
+                if (window.__livaUserPaused || isPausedText) {
+                  streamState = "paused";
+                } else if (isOfflineText && !hasPlayingMedia) {
+                  streamState = "offline";
+                } else if (hasPlayingMedia) {
+                  streamState = "live";
+                }
+
                 return {
                   viewers,
                   durationText,
@@ -829,11 +913,23 @@ function renderStreamGrid() {
                   needsSoftReload,
                   latestCommentUser,
                   latestCommentText,
+                  streamState,
                 };
               })()`,
             )
             .then((info) => {
               if (!info) return;
+              if (info.streamState === "paused") {
+                applyStreamVisualState("paused");
+                return;
+              }
+              if (info.streamState === "offline") {
+                applyStreamVisualState("offline");
+                return;
+              }
+              if (info.streamState === "live") {
+                applyStreamVisualState("live");
+              }
               // Gently recover frozen Shopee Live (cooldown 45s) or dropped TikTok stream (strict cooldown 120s, Akamai-safe)
               if (info.needsSoftReload && !guardEl?.classList.contains("show")) {
                 const cooldownMs = s.platform === "shopee" ? 45000 : 120000;
