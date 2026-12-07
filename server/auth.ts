@@ -138,7 +138,10 @@ function getAdminRequiredTabs(path: string): readonly string[] | null {
   if (isPathUnder(path, "/settings/liva_host_raw_overrides")) {
     return ["evaluasi_sp", "reporting_brand", "settings"];
   }
-  if (isPathUnder(path, "/settings/liva_live_operations_streams")) {
+  if (
+    isPathUnder(path, "/settings/liva_live_operations_streams") ||
+    isPathUnder(path, "/settings/liva_livewatch_download_links")
+  ) {
     return ["live_operations", "dashboard_utama", "settings"];
   }
   if (isPathUnder(path, "/settings")) return MODULE_TAB_REQUIREMENTS.settings;

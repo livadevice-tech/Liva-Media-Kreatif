@@ -1,0 +1,83 @@
+name: Build Liva LiveWatch Desktop App
+
+on:
+  push:
+    branches:
+      - feature/mysql-migration
+      - main
+    paths:
+      - "livewatch-desktop/**"
+      - ".github/workflows/build-livewatch-desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            cmd: npm run build:win
+          - os: macos-latest
+            cmd: npm run build:mac
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        working-directory: livewatch-desktop
+        run: npm install
+
+      - name: Build installer
+        working-directory: livewatch-desktop
+        run: ${{ matrix.cmd }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: livewatch-${{ matrix.os }}
+          path: |
+            livewatch-desktop/dist/*.exe
+            livewatch-desktop/dist/*.dmg
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release (livewatch-latest)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: livewatch-latest
+          name: Liva LiveWatch Desktop (Latest)
+          body: |
+            Installer resmi **Liva LiveWatch — Multi-Stream TV Monitoring Dashboard** untuk TikTok Live & Shopee Live.
+
+            - **Windows Installer**: `Liva-LiveWatch-Setup.exe`
+            - **Windows Portable (tanpa install)**: `Liva-LiveWatch-Portable.exe`
+            - **macOS**: `Liva-LiveWatch-Mac.dmg`
+          draft: false
+          prerelease: false
+          files: |
+            release-assets/*.exe
+            release-assets/*.dmg

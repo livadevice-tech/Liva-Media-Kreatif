@@ -15,6 +15,8 @@ import {
   X,
   Tv,
   Users,
+  Download,
+  Settings,
 } from "lucide-react";
 import type { AttendanceLog, ShiftSchedule } from "../../types";
 import { settingsApi } from "../../api";
@@ -42,6 +44,19 @@ function getLocalYMD(date: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+const DEFAULT_DOWNLOAD_LINKS = {
+  windowsSetup:
+    "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/livewatch-latest/Liva-LiveWatch-Setup.exe",
+  windowsPortable:
+    "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/livewatch-latest/Liva-LiveWatch-Portable.exe",
+  macDmg:
+    "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/livewatch-latest/Liva-LiveWatch-Mac.dmg",
+  releasesPage:
+    "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/tag/livewatch-latest",
+};
+
+const DOWNLOAD_LINKS_SETTING_KEY = "liva_livewatch_download_links";
+
 export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
   logs,
   schedules,
@@ -67,6 +82,10 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
   const [studioFilter, setStudioFilter] = useState<string>("all");
   const [gridCols, setGridCols] = useState<3 | 4 | 5>(4);
   const [showDesktopGuide, setShowDesktopGuide] = useState(false);
+  const [downloadLinks, setDownloadLinks] = useState(DEFAULT_DOWNLOAD_LINKS);
+  const [editingLinks, setEditingLinks] = useState(false);
+  const [draftLinks, setDraftLinks] = useState(DEFAULT_DOWNLOAD_LINKS);
+  const [isSavingLinks, setIsSavingLinks] = useState(false);
 
   const todayYmd = useMemo(() => getLocalYMD(new Date()), []);
 
@@ -86,10 +105,41 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
       .finally(() => {
         if (!cancelled) setIsLoading(false);
       });
+    settingsApi
+      .get<Partial<typeof DEFAULT_DOWNLOAD_LINKS>>(DOWNLOAD_LINKS_SETTING_KEY)
+      .then((res) => {
+        if (!cancelled && res && typeof res === "object") {
+          const merged = {
+            windowsSetup: res.windowsSetup || DEFAULT_DOWNLOAD_LINKS.windowsSetup,
+            windowsPortable: res.windowsPortable || DEFAULT_DOWNLOAD_LINKS.windowsPortable,
+            macDmg: res.macDmg || DEFAULT_DOWNLOAD_LINKS.macDmg,
+            releasesPage: res.releasesPage || DEFAULT_DOWNLOAD_LINKS.releasesPage,
+          };
+          setDownloadLinks(merged);
+          setDraftLinks(merged);
+        }
+      })
+      .catch(() => {
+        // Use defaults
+      });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const handleSaveDownloadLinks = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingLinks(true);
+    try {
+      await settingsApi.save(DOWNLOAD_LINKS_SETTING_KEY, draftLinks);
+      setDownloadLinks(draftLinks);
+      setEditingLinks(false);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Gagal menyimpan link download.");
+    } finally {
+      setIsSavingLinks(false);
+    }
+  };
 
   const persistStreams = async (next: LiveOperationStream[]) => {
     setStreams(next);
@@ -263,43 +313,166 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
             onClick={() => setShowDesktopGuide((v) => !v)}
             className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
           >
-            <Tv className="w-4 h-4" />
-            <span>Buka di TV Monitoring (Desktop App)</span>
+            <Download className="w-4 h-4" />
+            <span>Download Aplikasi TV Monitoring</span>
           </button>
         </div>
       </div>
 
-      {/* Desktop App Guide Drawer */}
+      {/* Desktop App Download Drawer */}
       {showDesktopGuide && (
-        <div className="bg-indigo-50/90 border border-indigo-200 rounded-2xl p-4 sm:p-5 space-y-2.5 text-xs text-indigo-950 animate-fadeIn">
+        <div className="bg-indigo-50/90 border border-indigo-200 rounded-2xl p-4 sm:p-5 space-y-3.5 text-xs text-indigo-950 animate-fadeIn">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 font-black text-sm text-indigo-900">
               <Monitor className="w-4 h-4 text-indigo-600" />
-              <span>Cara Menjalankan Multi-Layar Video Live di TV Monitoring (Liva LiveWatch)</span>
+              <span>Download Liva LiveWatch (Multi-Layar Video TV Monitoring)</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowDesktopGuide(false)}
-              className="p-1 rounded-lg text-indigo-500 hover:bg-indigo-100 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftLinks(downloadLinks);
+                    setEditingLinks((v) => !v);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Settings className="w-3 h-3" />
+                  <span>{editingLinks ? "Tutup Pengaturan" : "Atur Link"}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowDesktopGuide(false)}
+                className="p-1 rounded-lg text-indigo-500 hover:bg-indigo-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
+
           <p className="text-indigo-900/80 leading-relaxed">
-            Karena TikTok &amp; Shopee memblokir pemutaran video di dalam iframe browser biasa, gunakan aplikasi desktop{" "}
-            <strong>Liva LiveWatch</strong> (folder <code className="px-1.5 py-0.5 bg-white rounded border border-indigo-200 font-mono text-[11px]">livewatch-desktop</code>) di PC monitoring TV Anda.
+            Pasang aplikasi desktop <strong>Liva LiveWatch</strong> di PC/TV monitoring untuk menonton banyak layar{" "}
+            <strong>TikTok Live</strong> &amp; <strong>Shopee Live</strong> secara bersamaan (3–6 layar per baris) tanpa terblokir iframe browser.
           </p>
-          <ol className="list-decimal list-inside space-y-1 text-indigo-900/90 font-medium">
-            <li>
-              Jalankan <code className="px-1.5 py-0.5 bg-white rounded border border-indigo-200 font-mono text-[11px]">cd livewatch-desktop && npm install && npm start</code> (atau build installer Windows <code className="px-1.5 py-0.5 bg-white rounded border border-indigo-200 font-mono text-[11px]">npm run build:win</code>).
-            </li>
-            <li>
-              Login dengan akun Admin Liva di sidebar kiri aplikasi → seluruh daftar stream yang Anda simpan di halaman ini langsung tampil sebagai grid video live real-time (3–6 layar per baris).
-            </li>
-            <li>
-              <strong>TikTok Live</strong> langsung dapat ditonton tanpa login; untuk <strong>Shopee Live</strong>, klik ikon Shopee di pojok kiri atas aplikasi 1 kali untuk login sebagai penonton biasa.
-            </li>
-          </ol>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <a
+              href={downloadLinks.windowsSetup}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-between gap-2 shadow-xs transition-colors"
+            >
+              <div>
+                <div className="font-black text-xs">Windows Installer (.exe)</div>
+                <div className="text-[10px] text-indigo-100">Disarankan untuk PC/TV Windows</div>
+              </div>
+              <Download className="w-4 h-4 shrink-0" />
+            </a>
+
+            <a
+              href={downloadLinks.windowsPortable}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-3 rounded-xl bg-white hover:bg-indigo-100/70 text-indigo-900 border border-indigo-200 flex items-center justify-between gap-2 transition-colors"
+            >
+              <div>
+                <div className="font-black text-xs">Windows Portable (.exe)</div>
+                <div className="text-[10px] text-slate-500">Langsung klik tanpa install</div>
+              </div>
+              <Download className="w-4 h-4 text-indigo-600 shrink-0" />
+            </a>
+
+            <a
+              href={downloadLinks.macDmg}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white flex items-center justify-between gap-2 shadow-xs transition-colors"
+            >
+              <div>
+                <div className="font-black text-xs">macOS (.dmg)</div>
+                <div className="text-[10px] text-slate-300">Untuk MacBook / iMac</div>
+              </div>
+              <Download className="w-4 h-4 shrink-0" />
+            </a>
+          </div>
+
+          <div className="text-[11px] text-indigo-900/80 flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span>
+              Setelah terpasang: klik <strong>Sync Daftar Stream dari Liva</strong> di sidebar kiri aplikasi untuk memuat seluruh akun brand dari sini.
+            </span>
+            <a
+              href={downloadLinks.releasesPage}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold text-indigo-700 hover:underline inline-flex items-center gap-1"
+            >
+              <span>Lihat Semua Versi</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+
+          {editingLinks && canEdit && (
+            <form
+              onSubmit={handleSaveDownloadLinks}
+              className="mt-2 p-3.5 rounded-xl bg-white border border-indigo-200 space-y-2.5"
+            >
+              <div className="text-[11px] font-black text-slate-800 uppercase tracking-wider">
+                Custom Link Download (Google Drive / Server / GitHub Release)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-400 mb-1">
+                    Link Windows Installer (.exe)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftLinks.windowsSetup}
+                    onChange={(e) => setDraftLinks({ ...draftLinks, windowsSetup: e.target.value })}
+                    className="w-full h-8 px-2.5 rounded-lg border border-slate-200 text-[11px] font-mono text-slate-700"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-400 mb-1">
+                    Link Windows Portable (.exe)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftLinks.windowsPortable}
+                    onChange={(e) => setDraftLinks({ ...draftLinks, windowsPortable: e.target.value })}
+                    className="w-full h-8 px-2.5 rounded-lg border border-slate-200 text-[11px] font-mono text-slate-700"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-400 mb-1">
+                    Link macOS (.dmg)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftLinks.macDmg}
+                    onChange={(e) => setDraftLinks({ ...draftLinks, macDmg: e.target.value })}
+                    className="w-full h-8 px-2.5 rounded-lg border border-slate-200 text-[11px] font-mono text-slate-700"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingLinks(false)}
+                  className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-slate-500 hover:bg-slate-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingLinks}
+                  className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingLinks ? "Menyimpan..." : "Simpan Link"}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       )}
 

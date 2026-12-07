@@ -24,10 +24,29 @@
       "styles.css"
     ],
     "win": {
-      "target": ["nsis", "portable"]
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "Liva-LiveWatch-${target}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Liva-LiveWatch-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Liva-LiveWatch-Portable.${ext}"
     },
     "mac": {
-      "target": ["dmg"]
+      "target": ["dmg"],
+      "artifactName": "Liva-LiveWatch-Mac.${ext}"
     }
   }
 }
