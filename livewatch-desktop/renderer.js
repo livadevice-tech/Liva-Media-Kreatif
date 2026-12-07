@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.29";
+const UI_BUILD_VERSION = "1.0.30";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 const REMOTE_STREAMS_API_URL = "https://system.livaagency.com/api/settings/liva_live_operations_streams";
 
@@ -10,6 +10,49 @@ let desktopUserAgent = "";
 let mobileUserAgent = "";
 let focusedStreamId = null;
 let activePlatformFilter = "all";
+
+// Sequential one-by-one stream loader queue (prevents burst loading on Reload Aplikasi & Reload Semua)
+const sequentialLoadQueue = [];
+let isProcessingLoadQueue = false;
+
+async function processSequentialLoadQueue() {
+  if (isProcessingLoadQueue) return;
+  isProcessingLoadQueue = true;
+  while (sequentialLoadQueue.length > 0) {
+    const task = sequentialLoadQueue.shift();
+    try {
+      await task();
+    } catch {
+      // ignore individual task errors
+    }
+    if (sequentialLoadQueue.length > 0) {
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  }
+  isProcessingLoadQueue = false;
+}
+
+function enqueueSequentialLoad(task) {
+  sequentialLoadQueue.push(task);
+  void processSequentialLoadQueue();
+}
+
+function waitWebviewReady(webview, maxWaitMs = 2800) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      webview.removeEventListener("did-finish-load", finish);
+      webview.removeEventListener("did-fail-load", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, maxWaitMs);
+    webview.addEventListener("did-finish-load", finish, { once: true });
+    webview.addEventListener("did-fail-load", finish, { once: true });
+  });
+}
 
 function detectPlatform(rawInput, selected) {
   if (selected === "tiktok" || selected === "shopee") return selected;
@@ -152,6 +195,10 @@ function renderStreamGrid() {
           </div>
         </div>
         <div class="tile-stage">
+          <div class="tile-queue-loader" data-tile-loader="${s.id}">
+            <div class="tile-queue-spinner"></div>
+            <span data-tile-loader-text="${s.id}">Menunggu giliran...</span>
+          </div>
           <div class="tile-live-overlay" data-tile-live-overlay="${s.id}">
             <span class="tile-duration-pill" data-tile-duration="${s.id}" title="Durasi Live">00:00:00</span>
             <div class="tile-live-pill" data-tile-live-pill="${s.id}">
@@ -179,6 +226,8 @@ function renderStreamGrid() {
       `;
 
       const stage = tile.querySelector(".tile-stage");
+      const loaderEl = tile.querySelector(`[data-tile-loader="${s.id}"]`);
+      const loaderTextEl = tile.querySelector(`[data-tile-loader-text="${s.id}"]`);
       const guardEl = tile.querySelector(`[data-tile-guard="${s.id}"]`);
       const guardIconEl = tile.querySelector(`[data-tile-guard-icon="${s.id}"]`);
       const guardTitleEl = tile.querySelector(`[data-tile-guard-title="${s.id}"]`);
@@ -278,6 +327,7 @@ function renderStreamGrid() {
       webview.addEventListener("did-navigate-in-page", (ev) => verifyTargetUrl(ev.url));
 
       webview.addEventListener("dom-ready", () => {
+        if (loaderEl) loaderEl.style.display = "none";
         // Default muted so multiple streams don't overlap audio
         webview.setAudioMuted(true);
 
@@ -1022,15 +1072,16 @@ function renderStreamGrid() {
       });
 
       grid.appendChild(tile);
-      if (staggerMs === 0) {
+      // Queue mounting strictly one-by-one so previews load sequentially without burst overload
+      enqueueSequentialLoad(async () => {
+        if (!tile.isConnected || webview.isConnected) return;
+        if (loaderEl) loaderEl.style.display = "flex";
+        if (loaderTextEl) loaderTextEl.textContent = "Memuat live...";
+        const readyPromise = waitWebviewReady(webview, 2800);
         stage.appendChild(webview);
-      } else {
-        setTimeout(() => {
-          if (tile.isConnected && !webview.isConnected) {
-            stage.appendChild(webview);
-          }
-        }, staggerMs);
-      }
+        await readyPromise;
+        if (loaderEl) loaderEl.style.display = "none";
+      });
     }
 
     tile.style.display = visibleIds.has(s.id) ? "flex" : "none";
@@ -1376,10 +1427,50 @@ async function init() {
     }
   });
 
-  document.getElementById("btnReloadAll").addEventListener("click", () => {
-    for (const wv of document.querySelectorAll("webview.tile-webview")) {
-      wv.reload();
+  const btnReloadAll = document.getElementById("btnReloadAll");
+  let isReloadingAll = false;
+  btnReloadAll?.addEventListener("click", async () => {
+    if (isReloadingAll) return;
+    const tiles = Array.from(document.querySelectorAll(".stream-tile")).filter(
+      (t) => t.style.display !== "none",
+    );
+    if (tiles.length === 0) return;
+
+    isReloadingAll = true;
+    btnReloadAll.disabled = true;
+
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i];
+      const id = tile.dataset.id;
+      const wv = tile.querySelector("webview.tile-webview");
+      const loaderEl = tile.querySelector(`[data-tile-loader="${id}"]`);
+      const loaderTextEl = tile.querySelector(`[data-tile-loader-text="${id}"]`);
+      const targetStream = streams.find((item) => item.id === id);
+
+      btnReloadAll.textContent = `↻ Mereload (${i + 1}/${tiles.length})...`;
+      if (!wv || !wv.isConnected) continue;
+
+      tile.querySelector(`[data-tile-guard="${id}"]`)?.classList.remove("show", "state-paused");
+      if (loaderEl) loaderEl.style.display = "flex";
+      if (loaderTextEl) loaderTextEl.textContent = `Memuat ulang (${i + 1}/${tiles.length})...`;
+
+      const readyPromise = waitWebviewReady(wv, 2800);
+      if (targetStream?.url) {
+        wv.loadURL(targetStream.url).catch(() => wv.reload());
+      } else {
+        wv.reload();
+      }
+      await readyPromise;
+      if (loaderEl) loaderEl.style.display = "none";
+
+      if (i < tiles.length - 1) {
+        await new Promise((r) => setTimeout(r, 700));
+      }
     }
+
+    btnReloadAll.textContent = "↻ Reload Semua";
+    btnReloadAll.disabled = false;
+    isReloadingAll = false;
   });
 
   document.getElementById("btnClearWall").addEventListener("click", () => {
