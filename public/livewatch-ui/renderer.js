@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.25";
+const UI_BUILD_VERSION = "1.0.26";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -195,6 +195,11 @@ function renderStreamGrid() {
         s.platform === "shopee"
           ? ((s.url.match(/[?&]session=([^&]+)/i) || [])[1] || "").toLowerCase()
           : "";
+      const isShopeeStoreProfileUrl =
+        s.platform === "shopee" &&
+        !targetShopeeSession &&
+        /shopee\.co\.id\/[a-z0-9._-]+/i.test(s.url) &&
+        !/live\.shopee\./i.test(s.url);
 
       const verifyTargetUrl = (currentUrl) => {
         if (!currentUrl || currentUrl === "about:blank") return;
@@ -231,6 +236,95 @@ function renderStreamGrid() {
       webview.addEventListener("dom-ready", () => {
         // Default muted so multiple streams don't overlap audio
         webview.setAudioMuted(true);
+
+        // Shopee Permanent Store Auto-Enter: if URL is shopee.co.id/<shopname>, automatically find & enter active live session
+        if (isShopeeStoreProfileUrl) {
+          const curUrl = webview.getURL ? webview.getURL() : "";
+          if (curUrl && /shopee\.co\.id\//i.test(curUrl) && !/live\.shopee\./i.test(curUrl)) {
+            webview
+              .executeJavaScript(
+                `(() => {
+                  if (window.__livaShopeeAutoEnterRunning) return;
+                  window.__livaShopeeAutoEnterRunning = true;
+                  let attempts = 0;
+
+                  async function tryEnterShopeeLive() {
+                    if (/live\\.shopee\\./i.test(location.href)) return true;
+                    // 1) Direct link to live.shopee.co.id on store page
+                    const liveLinks = Array.from(document.querySelectorAll('a[href*="live.shopee."], a[href*="session="]'));
+                    for (const a of liveLinks) {
+                      if (a.href && /live\\.shopee\\./i.test(a.href)) {
+                        location.href = a.href;
+                        return true;
+                      }
+                    }
+
+                    // 2) Query Shopee's own same-origin shop base API for active live session_id
+                    try {
+                      const pathSeg = (location.pathname || "").replace(/^\\/+|\\/+$/g, "").split("/")[0];
+                      if (pathSeg && attempts === 0) {
+                        const res = await fetch("/api/v4/shop/get_shop_base?username=" + encodeURIComponent(pathSeg), { credentials: "include" });
+                        if (res.ok) {
+                          const json = await res.json();
+                          const d = json?.data || {};
+                          const sessId =
+                            d?.live_info?.session_id ||
+                            d?.shop_live?.session_id ||
+                            d?.session_id ||
+                            "";
+                          if (sessId) {
+                            location.href = "https://live.shopee.co.id/pc/live?session=" + encodeURIComponent(String(sessId));
+                            return true;
+                          }
+                          const shopId = d?.shopid || d?.shop_id;
+                          const userId = d?.userid || d?.user_id;
+                          if (shopId || userId) {
+                            const liveApi = await fetch(
+                              "/api/v4/shop/get_shop_tab?shopid=" + encodeURIComponent(String(shopId || "")) + "&username=" + encodeURIComponent(pathSeg),
+                              { credentials: "include" }
+                            ).catch(() => null);
+                            if (liveApi && liveApi.ok) {
+                              const raw = await liveApi.text();
+                              const mSess = raw.match(/"session_id"\\s*:\\s*(\\d{5,})/);
+                              if (mSess) {
+                                location.href = "https://live.shopee.co.id/pc/live?session=" + mSess[1];
+                                return true;
+                              }
+                            }
+                          }
+                        }
+                      }
+                    } catch {}
+
+                    // 3) Click Shopee store's LIVE badge or floating live mini-player if visible
+                    const liveBadges = Array.from(
+                      document.querySelectorAll('[class*="live" i], [data-sqe*="live" i], a, button, div[role="button"]')
+                    );
+                    for (const el of liveBadges) {
+                      const txt = (el.textContent || "").trim().toUpperCase();
+                      const rect = el.getBoundingClientRect();
+                      if (rect.width < 12 || rect.height < 12 || rect.top > 900) continue;
+                      if (txt === "LIVE" || txt === "TONTON LIVE" || txt === "SEDANG LIVE" || txt === "WATCH LIVE") {
+                        el.click();
+                        return false;
+                      }
+                    }
+                    return false;
+                  }
+
+                  const timer = setInterval(async () => {
+                    attempts++;
+                    const entered = await tryEnterShopeeLive();
+                    if (entered || attempts >= 12) {
+                      clearInterval(timer);
+                    }
+                  }, 2000);
+                  setTimeout(() => void tryEnterShopeeLive(), 1200);
+                })()`,
+              )
+              .catch(() => {});
+          }
+        }
         webview
           .insertCSS(
             `
