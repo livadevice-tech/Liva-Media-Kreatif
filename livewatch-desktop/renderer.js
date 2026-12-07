@@ -1,9 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.19";
-const DESKTOP_CHROME_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
+const UI_BUILD_VERSION = "1.0.20";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -177,22 +175,9 @@ function renderStreamGrid() {
       webview.className = "tile-webview";
       webview.setAttribute("partition", SHARED_PARTITION);
       webview.setAttribute("allowpopups", "false");
-      // Use Desktop Chrome User-Agent so TikTok/Shopee use the stable desktop multi-tab FLV/MSE player
-      // (Fit mode CSS automatically hides desktop sidebars/headers and shows only the pure 9:16 live video)
-      webview.setAttribute("useragent", desktopUserAgent || DESKTOP_CHROME_UA);
+      // Use genuine native browser User-Agent (matching real OS/platform) and gentle stagger to avoid rate-limits
       webview.setAttribute("src", s.url);
-      const staggerMs = allActiveStreams.indexOf(s) * 400;
-
-      webview.addEventListener("did-fail-load", (ev) => {
-        if (ev.errorCode === -3) return; // ignore benign navigation aborts
-        const failRetries = Number(webview.dataset.failRetries || "0");
-        if (failRetries < 2) {
-          webview.dataset.failRetries = String(failRetries + 1);
-          setTimeout(() => {
-            if (webview.isConnected) webview.reload();
-          }, 2500);
-        }
-      });
+      const staggerMs = allActiveStreams.indexOf(s) * 1200;
 
       webview.addEventListener("dom-ready", () => {
         // Default muted so multiple streams don't overlap audio
@@ -367,34 +352,6 @@ function renderStreamGrid() {
         setTimeout(syncVideoAspectRatio, 1200);
         setTimeout(syncVideoAspectRatio, 3000);
         setTimeout(syncVideoAspectRatio, 6000);
-
-        // Auto-recover if a TikTok stream stalls on gray player box (up to 2 automatic retries)
-        const retryCount = Number(webview.dataset.autoRetryCount || "0");
-        if (retryCount < 2) {
-          setTimeout(() => {
-            if (!webview.isConnected) return;
-            const currentRetries = Number(webview.dataset.autoRetryCount || "0");
-            if (currentRetries >= 2) return;
-            webview
-              .executeJavaScript(
-                `(() => {
-                  const videos = Array.from(document.querySelectorAll('video'));
-                  for (const v of videos) {
-                    if (v.paused) { v.muted = true; v.play().catch(() => {}); }
-                    if (v.videoWidth > 0 && v.readyState >= 2) return true;
-                  }
-                  return false;
-                })()`,
-              )
-              .then((playing) => {
-                if (!playing && webview.isConnected) {
-                  webview.dataset.autoRetryCount = String(currentRetries + 1);
-                  webview.reload();
-                }
-              })
-              .catch(() => {});
-          }, retryCount === 0 ? 10000 : 14000);
-        }
 
         // Poll real live viewer count & live duration directly from TikTok / Shopee DOM + state
         const viewersEl = tile.querySelector(`[data-tile-viewers="${s.id}"]`);
