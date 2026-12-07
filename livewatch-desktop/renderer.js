@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.18";
+const UI_BUILD_VERSION = "1.0.19";
 const DESKTOP_CHROME_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
@@ -180,16 +180,20 @@ function renderStreamGrid() {
       // Use Desktop Chrome User-Agent so TikTok/Shopee use the stable desktop multi-tab FLV/MSE player
       // (Fit mode CSS automatically hides desktop sidebars/headers and shows only the pure 9:16 live video)
       webview.setAttribute("useragent", desktopUserAgent || DESKTOP_CHROME_UA);
-      const staggerMs = allActiveStreams.indexOf(s) * 450;
-      if (staggerMs === 0) {
-        webview.src = s.url;
-      } else {
-        setTimeout(() => {
-          if (webview.isConnected && !webview.src) {
-            webview.src = s.url;
-          }
-        }, staggerMs);
-      }
+      webview.setAttribute("src", s.url);
+      const staggerMs = allActiveStreams.indexOf(s) * 400;
+
+      webview.addEventListener("did-fail-load", (ev) => {
+        if (ev.errorCode === -3) return; // ignore benign navigation aborts
+        const failRetries = Number(webview.dataset.failRetries || "0");
+        if (failRetries < 2) {
+          webview.dataset.failRetries = String(failRetries + 1);
+          setTimeout(() => {
+            if (webview.isConnected) webview.reload();
+          }, 2500);
+        }
+      });
+
       webview.addEventListener("dom-ready", () => {
         // Default muted so multiple streams don't overlap audio
         webview.setAudioMuted(true);
@@ -198,9 +202,12 @@ function renderStreamGrid() {
             `
             html, body {
               overflow: hidden !important;
-              background: #000 !important;
               margin: 0 !important;
               padding: 0 !important;
+            }
+            html[data-liva-fit="on"],
+            html[data-liva-fit="on"] body {
+              background: #000 !important;
             }
             ::-webkit-scrollbar {
               display: none !important;
@@ -582,8 +589,16 @@ function renderStreamGrid() {
           .catch(() => {});
       });
 
-      stage.appendChild(webview);
       grid.appendChild(tile);
+      if (staggerMs === 0) {
+        stage.appendChild(webview);
+      } else {
+        setTimeout(() => {
+          if (tile.isConnected && !webview.isConnected) {
+            stage.appendChild(webview);
+          }
+        }, staggerMs);
+      }
     }
 
     tile.style.display = visibleIds.has(s.id) ? "flex" : "none";
