@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.26";
+const UI_BUILD_VERSION = "1.0.27";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -273,7 +273,7 @@ function renderStreamGrid() {
                             d?.session_id ||
                             "";
                           if (sessId) {
-                            location.href = "https://live.shopee.co.id/pc/live?session=" + encodeURIComponent(String(sessId));
+                            location.href = "https://live.shopee.co.id/share?from=live&session=" + encodeURIComponent(String(sessId));
                             return true;
                           }
                           const shopId = d?.shopid || d?.shop_id;
@@ -287,7 +287,7 @@ function renderStreamGrid() {
                               const raw = await liveApi.text();
                               const mSess = raw.match(/"session_id"\\s*:\\s*(\\d{5,})/);
                               if (mSess) {
-                                location.href = "https://live.shopee.co.id/pc/live?session=" + mSess[1];
+                                location.href = "https://live.shopee.co.id/share?from=live&session=" + mSess[1];
                                 return true;
                               }
                             }
