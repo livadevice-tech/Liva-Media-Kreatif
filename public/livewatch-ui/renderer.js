@@ -1,7 +1,8 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
+const LIVE_STATUS_KEY = "liva_livewatch_live_status_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.30";
+const UI_BUILD_VERSION = "1.0.31";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 const REMOTE_STREAMS_API_URL = "https://system.livaagency.com/api/settings/liva_live_operations_streams";
 
@@ -10,6 +11,42 @@ let desktopUserAgent = "";
 let mobileUserAgent = "";
 let focusedStreamId = null;
 let activePlatformFilter = "all";
+let streamLiveStatusMap = {};
+
+function loadLiveStatusMap() {
+  try {
+    const raw = localStorage.getItem(LIVE_STATUS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function setStreamLiveStatus(streamId, status) {
+  if (!streamId) return;
+  if (streamLiveStatusMap[streamId] === status) return;
+  streamLiveStatusMap[streamId] = status;
+  try {
+    localStorage.setItem(LIVE_STATUS_KEY, JSON.stringify(streamLiveStatusMap));
+  } catch {
+    // ignore storage errors
+  }
+  const dot = document.querySelector(`[data-saved-dot="${CSS.escape(streamId)}"]`);
+  if (dot) {
+    dot.classList.remove("on", "offline", "paused");
+    if (status === "offline") {
+      dot.classList.add("offline");
+      dot.title = "Sedang Tidak Ada Live";
+    } else if (status === "paused") {
+      dot.classList.add("paused");
+      dot.title = "Live Sedang di Jeda";
+    } else {
+      dot.classList.add("on");
+      dot.title = "Sedang Live";
+    }
+  }
+}
 
 // Sequential one-by-one stream loader queue (prevents burst loading on Reload Aplikasi & Reload Semua)
 const sequentialLoadQueue = [];
@@ -108,12 +145,27 @@ function renderSavedList() {
 
   for (const s of streams) {
     const platformSymbol = s.platform === "shopee" ? "S" : "♪";
+    const liveStatus = streamLiveStatusMap[s.id];
+    const dotClass = !s.isActive
+      ? ""
+      : liveStatus === "offline"
+        ? "offline"
+        : liveStatus === "paused"
+          ? "paused"
+          : "on";
+    const dotTitle = !s.isActive
+      ? "Nonaktif"
+      : liveStatus === "offline"
+        ? "Sedang Tidak Ada Live"
+        : liveStatus === "paused"
+          ? "Live Sedang di Jeda"
+          : "Aktif / Live";
     const el = document.createElement("div");
     el.className = `saved-item ${s.isActive ? "" : "inactive"}`;
     el.innerHTML = `
       <div class="saved-meta" title="${escapeHtml(s.name)} (${escapeHtml(s.handleOrId || s.url)})">
         <span class="saved-platform-badge ${s.platform}">${platformSymbol}</span>
-        <span class="saved-dot ${s.isActive ? "on" : ""}"></span>
+        <span class="saved-dot ${dotClass}" data-saved-dot="${s.id}" title="${dotTitle}"></span>
         <span class="saved-name">${escapeHtml(s.name)}</span>
       </div>
       <div class="saved-actions">
@@ -238,6 +290,7 @@ function renderStreamGrid() {
       const applyStreamVisualState = (state) => {
         if (!guardEl) return;
         if (state === "paused") {
+          setStreamLiveStatus(s.id, "paused");
           guardEl.classList.add("show", "state-paused");
           if (guardIconEl) guardIconEl.textContent = "⏸";
           if (guardTitleEl) guardTitleEl.textContent = "Live Sedang di Jeda";
@@ -250,6 +303,7 @@ function renderStreamGrid() {
             livePillEl.innerHTML = "<span>⏸</span><span>JEDA</span>";
           }
         } else if (state === "offline") {
+          setStreamLiveStatus(s.id, "offline");
           guardEl.classList.add("show");
           guardEl.classList.remove("state-paused");
           if (guardIconEl) guardIconEl.textContent = "📺";
@@ -263,6 +317,7 @@ function renderStreamGrid() {
           if (vEl) vEl.style.display = "none";
           if (cEl) cEl.style.display = "none";
         } else {
+          setStreamLiveStatus(s.id, "live");
           guardEl.classList.remove("show", "state-paused");
           if (liveOverlayEl) liveOverlayEl.style.display = "inline-flex";
           if (livePillEl) {
@@ -1071,17 +1126,34 @@ function renderStreamGrid() {
           .catch(() => {});
       });
 
-      grid.appendChild(tile);
-      // Queue mounting strictly one-by-one so previews load sequentially without burst overload
-      enqueueSequentialLoad(async () => {
+      tile.__mountWebviewNow = () => {
         if (!tile.isConnected || webview.isConnected) return;
         if (loaderEl) loaderEl.style.display = "flex";
         if (loaderTextEl) loaderTextEl.textContent = "Memuat live...";
         const readyPromise = waitWebviewReady(webview, 2800);
         stage.appendChild(webview);
-        await readyPromise;
+        void readyPromise.then(() => {
+          if (loaderEl) loaderEl.style.display = "none";
+        });
+      };
+
+      grid.appendChild(tile);
+      // Skip auto-loading streams known to be offline on Reload Aplikasi (user can click "Cek Ulang Live")
+      if (streamLiveStatusMap[s.id] === "offline") {
         if (loaderEl) loaderEl.style.display = "none";
-      });
+        applyStreamVisualState("offline");
+      } else {
+        // Queue mounting strictly one-by-one so previews load sequentially without burst overload
+        enqueueSequentialLoad(async () => {
+          if (!tile.isConnected || webview.isConnected) return;
+          if (loaderEl) loaderEl.style.display = "flex";
+          if (loaderTextEl) loaderTextEl.textContent = "Memuat live...";
+          const readyPromise = waitWebviewReady(webview, 2800);
+          stage.appendChild(webview);
+          await readyPromise;
+          if (loaderEl) loaderEl.style.display = "none";
+        });
+      }
     }
 
     tile.style.display = visibleIds.has(s.id) ? "flex" : "none";
@@ -1209,6 +1281,7 @@ async function init() {
     mobileUserAgent = await window.liveWatchBridge.getMobileUserAgent();
   }
 
+  streamLiveStatusMap = loadLiveStatusMap();
   streams = loadLocalStreams();
   renderSavedList();
   renderStreamGrid();
@@ -1320,21 +1393,20 @@ async function init() {
       if (slider) {
         slider.value = nextMuted ? "0" : "80";
       }
-    } else if (tileAction === "reload" && webview) {
+    } else if (tileAction === "reload" || tileAction === "reset-url") {
       const targetStream = streams.find((item) => item.id === id);
-      tile.querySelector(`[data-tile-guard="${id}"]`)?.classList.remove("show");
-      if (targetStream?.url) {
-        webview.loadURL(targetStream.url).catch(() => webview.reload());
-      } else {
-        webview.reload();
-      }
-    } else if (tileAction === "reset-url" && webview) {
-      const targetStream = streams.find((item) => item.id === id);
-      tile.querySelector(`[data-tile-guard="${id}"]`)?.classList.remove("show");
-      if (targetStream?.url) {
-        webview.loadURL(targetStream.url).catch(() => webview.reload());
-      } else {
-        webview.reload();
+      setStreamLiveStatus(id, "live");
+      tile?.querySelector(`[data-tile-guard="${id}"]`)?.classList.remove("show", "state-paused");
+      const liveOv = tile?.querySelector(`[data-tile-live-overlay="${id}"]`);
+      if (liveOv) liveOv.style.display = "inline-flex";
+      if (!webview && typeof tile?.__mountWebviewNow === "function") {
+        tile.__mountWebviewNow();
+      } else if (webview) {
+        if (targetStream?.url) {
+          webview.loadURL(targetStream.url).catch(() => webview.reload());
+        } else {
+          webview.reload();
+        }
       }
     } else if (tileAction === "focus") {
       focusedStreamId = focusedStreamId === id ? null : id;
@@ -1431,9 +1503,12 @@ async function init() {
   let isReloadingAll = false;
   btnReloadAll?.addEventListener("click", async () => {
     if (isReloadingAll) return;
-    const tiles = Array.from(document.querySelectorAll(".stream-tile")).filter(
-      (t) => t.style.display !== "none",
-    );
+    // Skip offline streams so Reload Semua only reloads active/live tiles one-by-one
+    const tiles = Array.from(document.querySelectorAll(".stream-tile")).filter((t) => {
+      if (t.style.display === "none") return false;
+      const id = t.dataset.id;
+      return streamLiveStatusMap[id] !== "offline";
+    });
     if (tiles.length === 0) return;
 
     isReloadingAll = true;
