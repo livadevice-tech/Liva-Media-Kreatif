@@ -107,6 +107,9 @@
               ☰ Menu
             </button>
             <span id="activeWallBadge" class="status-pill">0 Layar Aktif</span>
+            <button id="btnCheckUpdate" class="btn-tool" type="button" title="Periksa pembaruan aplikasi">
+              v1.0.2 • Cek Update
+            </button>
           </div>
 
           <div class="topbar-right">
@@ -124,6 +127,11 @@
             <button id="btnClearWall" class="btn-tool danger" type="button">Bersihkan Layar</button>
           </div>
         </header>
+
+        <div id="updateBanner" class="update-banner" style="display: none;">
+          <span id="updateBannerText">Pembaruan tersedia!</span>
+          <button id="btnInstallUpdate" class="btn-update" type="button">Update &amp; Restart</button>
+        </div>
 
         <section id="streamGrid" class="stream-grid cols-5"></section>
       </main>

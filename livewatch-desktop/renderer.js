@@ -358,6 +358,57 @@ async function init() {
   });
 
   document.getElementById("btnSyncServer").addEventListener("click", syncFromLivaServer);
+
+  // Auto-Update UI wiring
+  const btnCheckUpdate = document.getElementById("btnCheckUpdate");
+  const updateBanner = document.getElementById("updateBanner");
+  const updateBannerText = document.getElementById("updateBannerText");
+  const btnInstallUpdate = document.getElementById("btnInstallUpdate");
+
+  if (window.liveWatchBridge?.getVersion && btnCheckUpdate) {
+    const ver = await window.liveWatchBridge.getVersion();
+    btnCheckUpdate.textContent = `v${ver} • Cek Update`;
+  }
+
+  btnCheckUpdate?.addEventListener("click", async () => {
+    btnCheckUpdate.textContent = "Mengecek...";
+    const res = await window.liveWatchBridge?.checkForUpdate();
+    if (res?.devMode) {
+      btnCheckUpdate.textContent = `v${res.version} (Dev)`;
+    }
+  });
+
+  btnInstallUpdate?.addEventListener("click", () => {
+    window.liveWatchBridge?.installUpdate();
+  });
+
+  window.liveWatchBridge?.onUpdateStatus((status) => {
+    if (!status) return;
+    if (status.state === "checking") {
+      if (btnCheckUpdate) btnCheckUpdate.textContent = "Mengecek update...";
+    } else if (status.state === "available") {
+      updateBanner.style.display = "flex";
+      updateBannerText.textContent = status.canAutoInstall
+        ? `Versi baru v${status.version} ditemukan! Sedang mengunduh otomatis...`
+        : `Versi baru v${status.version} tersedia! Klik tombol di kanan untuk mengunduh.`;
+      btnInstallUpdate.textContent = status.canAutoInstall ? "Mengunduh..." : "Download Update";
+      btnInstallUpdate.disabled = Boolean(status.canAutoInstall);
+    } else if (status.state === "downloading") {
+      updateBanner.style.display = "flex";
+      updateBannerText.textContent = `Mengunduh pembaruan... ${status.percent || 0}%`;
+      btnInstallUpdate.textContent = `${status.percent || 0}%`;
+      btnInstallUpdate.disabled = true;
+    } else if (status.state === "downloaded") {
+      updateBanner.style.display = "flex";
+      updateBannerText.textContent = `Pembaruan v${status.version} siap dipasang!`;
+      btnInstallUpdate.textContent = "Update & Restart";
+      btnInstallUpdate.disabled = false;
+    } else if (status.state === "up-to-date") {
+      if (btnCheckUpdate) btnCheckUpdate.textContent = `v${status.version} • Terbaru`;
+    } else if (status.state === "error") {
+      if (btnCheckUpdate) btnCheckUpdate.textContent = "Cek Update";
+    }
+  });
 }
 
 init();

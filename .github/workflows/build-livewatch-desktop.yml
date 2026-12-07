@@ -52,6 +52,8 @@ jobs:
           path: |
             livewatch-desktop/dist/*.exe
             livewatch-desktop/dist/*.dmg
+            livewatch-desktop/dist/*.blockmap
+            livewatch-desktop/dist/latest*.yml
           if-no-files-found: error
 
   release:
@@ -81,3 +83,5 @@ jobs:
           files: |
             release-assets/*.exe
             release-assets/*.dmg
+            release-assets/*.blockmap
+            release-assets/latest*.yml

@@ -1,5 +1,11 @@
-const { app, BrowserWindow, ipcMain, session } = require("electron");
+const { app, BrowserWindow, ipcMain, session, shell } = require("electron");
 const path = require("path");
+let autoUpdater = null;
+try {
+  ({ autoUpdater } = require("electron-updater"));
+} catch {
+  // electron-updater optional in local dev without install
+}
 
 const SHARED_PARTITION = "persist:livewatch";
 const DESKTOP_USER_AGENT =
@@ -78,6 +84,7 @@ app.whenReady().then(() => {
   });
 
   createMainWindow();
+  setupAutoUpdater();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -98,6 +105,77 @@ ipcMain.handle("livewatch:open-login", (_event, platform) => {
 });
 
 ipcMain.handle("livewatch:get-user-agent", () => DESKTOP_USER_AGENT);
+ipcMain.handle("livewatch:get-version", () => app.getVersion());
+
+function sendUpdateStatus(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("livewatch:update-status", payload);
+  }
+}
+
+function setupAutoUpdater() {
+  if (!autoUpdater || !app.isPackaged) return;
+  // Auto-download on Windows; on unsigned macOS notify with direct download link
+  autoUpdater.autoDownload = process.platform === "win32";
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on("checking-for-update", () => {
+    sendUpdateStatus({ state: "checking" });
+  });
+  autoUpdater.on("update-available", (info) => {
+    sendUpdateStatus({
+      state: "available",
+      version: info?.version || "",
+      canAutoInstall: process.platform === "win32",
+    });
+  });
+  autoUpdater.on("update-not-available", () => {
+    sendUpdateStatus({ state: "up-to-date", version: app.getVersion() });
+  });
+  autoUpdater.on("download-progress", (progress) => {
+    sendUpdateStatus({
+      state: "downloading",
+      percent: Math.round(progress?.percent || 0),
+    });
+  });
+  autoUpdater.on("update-downloaded", (info) => {
+    sendUpdateStatus({
+      state: "downloaded",
+      version: info?.version || "",
+    });
+  });
+  autoUpdater.on("error", (err) => {
+    sendUpdateStatus({
+      state: "error",
+      message: err?.message || "Gagal memeriksa pembaruan.",
+    });
+  });
+
+  setTimeout(() => {
+    autoUpdater.checkForUpdates().catch(() => {});
+  }, 3500);
+}
+
+ipcMain.handle("livewatch:check-update", async () => {
+  if (!autoUpdater || !app.isPackaged) {
+    return { ok: true, devMode: true, version: app.getVersion() };
+  }
+  try {
+    await autoUpdater.checkForUpdates();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err?.message || "Gagal cek update" };
+  }
+});
+
+ipcMain.handle("livewatch:install-update", () => {
+  if (autoUpdater && process.platform === "win32") {
+    autoUpdater.quitAndInstall(false, true);
+    return { ok: true };
+  }
+  shell.openExternal("https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/tag/livewatch-latest");
+  return { ok: true, openedBrowser: true };
+});
 
 ipcMain.handle("livewatch:sync-server", async (_event, payload) => {
   const baseUrl = String(payload?.baseUrl || "").trim().replace(/\/+$/, "");

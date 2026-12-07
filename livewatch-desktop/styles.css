@@ -402,6 +402,34 @@ select:focus {
   color: #fda4af;
 }
 
+.update-banner {
+  background: linear-gradient(90deg, #312e81, #4f46e5);
+  border-bottom: 1px solid #6366f1;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.btn-update {
+  background: #fff;
+  color: #312e81;
+  border: none;
+  border-radius: 7px;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.btn-update:hover {
+  background: #e0e7ff;
+}
+
 .stream-grid {
   flex: 1;
   padding: 12px;
