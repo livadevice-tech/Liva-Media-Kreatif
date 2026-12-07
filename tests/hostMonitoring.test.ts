@@ -469,3 +469,51 @@ test("matchReportingBrandWithAttendance respects manual excludedReportIds and in
   assert.equal(overridden[0].brandGmv, 3500000);
   assert.deepEqual(overridden[0].matchedReportIds?.sort(), ["raw-a", "raw-c"]);
 });
+
+test("matchReportingBrandWithAttendance strictly keeps Safi 01.00-07.00 and excludes next-shift 07:01 live", () => {
+  const logs: AttendanceLog[] = [
+    {
+      id: "safi-log-1",
+      hostId: "h1",
+      hostName: "Ajeng",
+      date: "2026-11-02",
+      platform: "Shopee Live",
+      brandHandled: "Safi",
+      shiftHours: "Safi (01.00)-(07.00)",
+      status: "Present",
+      checkInTime: "00:40:00",
+    } as AttendanceLog,
+  ];
+  const reportingRows: BrandPerformanceLogEntry[] = [
+    {
+      id: "safi-0101",
+      brandName: "Safi",
+      date: "2026-11-02",
+      dateTime: "2026-11-02 01:01:00",
+      platform: "Shopee Live",
+      reportType: "live",
+      shift: "alt (17.00-02.00)",
+      duration: 21599, // 05:59:59
+      gmv: 885800,
+      orders: 10,
+      liveVisits: 85,
+    } as BrandPerformanceLogEntry,
+    {
+      id: "safi-0701",
+      brandName: "Safi",
+      date: "2026-11-02",
+      dateTime: "2026-11-02 07:01:00",
+      platform: "Shopee Live",
+      reportType: "live",
+      shift: "M1 (05.30-11.30)",
+      duration: 14401, // 04:00:01 (next shift 07.00-11.00!)
+      gmv: 2348022,
+      orders: 29,
+      liveVisits: 114,
+    } as BrandPerformanceLogEntry,
+  ];
+
+  const matched = matchReportingBrandWithAttendance(logs, reportingRows);
+  assert.equal(matched[0].brandGmv, 885800);
+  assert.deepEqual(matched[0].matchedReportIds, ["safi-0101"]);
+});

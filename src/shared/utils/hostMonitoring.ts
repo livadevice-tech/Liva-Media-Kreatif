@@ -423,18 +423,36 @@ function parseShiftRangeMinutes(shiftHours?: string | null): { start: number; en
   return { start, end };
 }
 
-function isTimeWithinShiftRange(
-  minutes: number,
+function isReportWithinShiftRange(
+  repStartMin: number,
+  repDurationSec: number,
   range: { start: number; end: number },
-  toleranceMinutes = 45,
 ): boolean {
-  const startWithTol = range.start - toleranceMinutes;
-  const endWithTol = range.end + toleranceMinutes;
-  if (range.end >= range.start) {
-    return minutes >= startWithTol && minutes <= endWithTol;
+  const shiftStart = range.start;
+  const shiftEnd = range.end > range.start ? range.end : range.end + 1440;
+  const durationMin = Math.max(0, (Number(repDurationSec) || 0) / 60);
+  const candidateStarts = [repStartMin, repStartMin + 1440];
+
+  if (durationMin >= 10) {
+    // Minimal 50% durasi sesi live harus berada di dalam rentang jam shift host
+    for (const s of candidateStarts) {
+      const e = s + durationMin;
+      const overlap = Math.max(0, Math.min(e, shiftEnd) - Math.max(s, shiftStart));
+      if (overlap / durationMin >= 0.5) {
+        return true;
+      }
+    }
+    return false;
   }
-  // Overnight shift e.g. 23:30 - 05:30
-  return minutes >= startWithTol || minutes <= endWithTol;
+
+  // Fallback jika durasi tidak ada: jam mulai live masuk [shiftStart - 20m, shiftEnd - 15m]
+  // Tidak boleh menangkap live yang mulai tepat di jam akhir shift (itu milik shift berikutnya)
+  for (const s of candidateStarts) {
+    if (s >= shiftStart - 20 && s <= shiftEnd - 15) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isLiveReportEntry(row: BrandPerformanceLogEntry): boolean {
@@ -583,12 +601,14 @@ export function matchReportingBrandWithAttendance(
         }
         if (repStartMin !== null) {
           const range = parseShiftRangeMinutes(log.shiftHours);
-          if (range && isTimeWithinShiftRange(repStartMin, range, 45)) {
-            windowClaimants.push(log.id);
+          if (range) {
+            if (isReportWithinShiftRange(repStartMin, Number(rep.duration) || 0, range)) {
+              windowClaimants.push(log.id);
+            }
             continue;
           }
           const checkInMin = parseMinutesFromTimeString(log.checkInTime);
-          if (checkInMin !== null && Math.abs(repStartMin - checkInMin) <= 90) {
+          if (checkInMin !== null && Math.abs(repStartMin - checkInMin) <= 60) {
             windowClaimants.push(log.id);
           }
         }
