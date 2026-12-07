@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.12";
+const UI_BUILD_VERSION = "1.0.13";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -151,11 +151,15 @@ function renderStreamGrid() {
         <div class="tile-subheader">
           <span class="tile-avatar">${escapeHtml(initials || "LV")}</span>
           <span class="tile-account-name" title="${escapeHtml(s.name)} (${escapeHtml(s.handleOrId || s.url)})">${escapeHtml(s.name)}</span>
+          <span class="tile-viewers-pill" data-tile-viewers="${s.id}" title="Jumlah Penonton Live">👁 --</span>
         </div>
         <div class="tile-stage">
-          <div class="tile-live-pill">
-            <span class="tile-live-dot"></span>
-            <span>LIVE</span>
+          <div class="tile-live-overlay">
+            <span class="tile-duration-pill" data-tile-duration="${s.id}" title="Durasi Live">00:00:00</span>
+            <div class="tile-live-pill">
+              <span class="tile-live-dot"></span>
+              <span>LIVE</span>
+            </div>
           </div>
         </div>
         <div class="tile-footer">
@@ -341,6 +345,157 @@ function renderStreamGrid() {
         setTimeout(syncVideoAspectRatio, 1200);
         setTimeout(syncVideoAspectRatio, 3000);
         setTimeout(syncVideoAspectRatio, 6000);
+
+        // Poll real live viewer count & live duration directly from TikTok / Shopee DOM + state
+        const viewersEl = tile.querySelector(`[data-tile-viewers="${s.id}"]`);
+        const durationEl = tile.querySelector(`[data-tile-duration="${s.id}"]`);
+        let durationBaseSec = null;
+        let durationBaseAt = 0;
+
+        const formatDurationSec = (totalSec) => {
+          const sec = Math.max(0, Math.floor(totalSec));
+          const h = Math.floor(sec / 3600);
+          const m = Math.floor((sec % 3600) / 60);
+          const sc = sec % 60;
+          return [h, m, sc].map((n) => String(n).padStart(2, "0")).join(":");
+        };
+
+        const formatViewerCount = (raw) => {
+          if (raw == null || raw === "") return "--";
+          const str = String(raw).trim();
+          if (/[kmrbjt]/i.test(str)) return str.toUpperCase();
+          const num = Number(str.replace(/[^\d.]/g, ""));
+          if (!Number.isFinite(num)) return str;
+          if (num >= 1000000) return `${(num / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
+          if (num >= 1000) return `${(num / 1000).toFixed(1).replace(/\.0$/, "")}K`;
+          return String(Math.round(num));
+        };
+
+        const pollLiveTelemetry = () => {
+          if (!webview.isConnected) return;
+          webview
+            .executeJavaScript(
+              `(() => {
+                let viewers = "";
+                let durationText = "";
+                let startEpochSec = 0;
+
+                // 1) Try TikTok / Shopee viewer count selectors
+                const viewerSelectors = [
+                  '[data-e2e="live-people-count"]',
+                  '[data-e2e="live-room-viewer-count"]',
+                  '[data-e2e*="viewer"]',
+                  '[data-e2e*="people"]',
+                  '[class*="PeopleCount"]',
+                  '[class*="ViewerCount"]',
+                  '[class*="AudienceCount"]',
+                  '[class*="viewer-count"]',
+                  '[class*="watch-count"]',
+                  '[class*="viewCount"]'
+                ];
+                for (const sel of viewerSelectors) {
+                  const el = document.querySelector(sel);
+                  const txt = (el?.textContent || "").trim();
+                  if (txt && /^\\d[\\d.,]*\\s*[kKmMrRbBjJtT]*$/.test(txt)) {
+                    viewers = txt;
+                    break;
+                  }
+                }
+
+                // 2) Scan compact leaf elements for HH:MM:SS timer & viewer number next to SVG icon
+                const nodes = document.querySelectorAll("span, div, p");
+                for (let i = 0; i < nodes.length; i++) {
+                  const el = nodes[i];
+                  if (el.children.length > 0) continue;
+                  const txt = (el.textContent || "").trim();
+                  if (!txt || txt.length > 24) continue;
+                  if (!durationText && /^\\d{1,2}:\\d{2}:\\d{2}$/.test(txt)) {
+                    durationText = txt;
+                  }
+                  if (!viewers && /^\\d[\\d.,]*\\s*[kKmM]?$/.test(txt)) {
+                    const parent = el.parentElement;
+                    if (parent && parent.querySelector("svg")) {
+                      const cls = ((parent.className || "") + " " + (el.className || "")).toLowerCase();
+                      if (cls.includes("view") || cls.includes("people") || cls.includes("user") || cls.includes("watch") || cls.includes("audience") || cls.includes("count")) {
+                        viewers = txt;
+                      }
+                    }
+                  }
+                  if (viewers && durationText) break;
+                }
+
+                // 3) Inspect TikTok hydration JSON if present (userCount & create_time)
+                try {
+                  const scriptIds = ["SIGI_STATE", "__UNIVERSAL_DATA_FOR_REHYDRATION__"];
+                  for (const id of scriptIds) {
+                    const sc = document.getElementById(id);
+                    if (!sc || !sc.textContent) continue;
+                    const raw = sc.textContent;
+                    if (!viewers) {
+                      const mView = raw.match(/"(?:userCount|user_count|viewer_count|viewerCount)"\\s*:\\s*(\\d+)/);
+                      if (mView) viewers = mView[1];
+                    }
+                    if (!startEpochSec) {
+                      const mStart = raw.match(/"(?:create_time|createTime|startTime|liveStartTime)"\\s*:\\s*(\\d{10})/);
+                      if (mStart) startEpochSec = Number(mStart[1]);
+                    }
+                  }
+                } catch {}
+
+                // 4) Fallback: video.currentTime if playing
+                const v = document.querySelector('video[data-liva-main-video="1"]') || document.querySelector('video');
+                const videoSec = v && Number.isFinite(v.currentTime) && v.currentTime > 1 ? Math.floor(v.currentTime) : 0;
+
+                return { viewers, durationText, startEpochSec, videoSec };
+              })()`,
+            )
+            .then((info) => {
+              if (!info) return;
+              if (viewersEl && info.viewers) {
+                viewersEl.textContent = `👁 ${formatViewerCount(info.viewers)}`;
+              }
+              if (info.durationText) {
+                const parts = info.durationText.split(":").map(Number);
+                if (parts.length === 3 && parts.every(Number.isFinite)) {
+                  durationBaseSec = parts[0] * 3600 + parts[1] * 60 + parts[2];
+                  durationBaseAt = Date.now();
+                }
+                if (durationEl) durationEl.textContent = info.durationText;
+              } else if (info.startEpochSec && info.startEpochSec > 1700000000) {
+                const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - info.startEpochSec);
+                if (elapsed < 86400 * 3) {
+                  durationBaseSec = elapsed;
+                  durationBaseAt = Date.now();
+                  if (durationEl) durationEl.textContent = formatDurationSec(elapsed);
+                }
+              } else if (info.videoSec > 0 && durationBaseSec === null) {
+                durationBaseSec = info.videoSec;
+                durationBaseAt = Date.now();
+                if (durationEl) durationEl.textContent = formatDurationSec(info.videoSec);
+              }
+            })
+            .catch(() => {});
+        };
+
+        setTimeout(pollLiveTelemetry, 2000);
+        const telemetryInterval = setInterval(() => {
+          if (!webview.isConnected) {
+            clearInterval(telemetryInterval);
+            return;
+          }
+          pollLiveTelemetry();
+        }, 5000);
+
+        const durationTickInterval = setInterval(() => {
+          if (!webview.isConnected) {
+            clearInterval(durationTickInterval);
+            return;
+          }
+          if (durationBaseSec !== null && durationEl) {
+            const nowElapsed = durationBaseSec + Math.floor((Date.now() - durationBaseAt) / 1000);
+            durationEl.textContent = formatDurationSec(nowElapsed);
+          }
+        }, 1000);
       });
 
       webview.addEventListener("media-started-playing", () => {
