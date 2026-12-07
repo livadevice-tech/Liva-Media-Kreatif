@@ -1,0 +1,33 @@
+{
+  "name": "liva-livewatch-desktop",
+  "version": "1.0.0",
+  "description": "Liva LiveWatch — Multi-Stream TV Monitoring Dashboard for TikTok Live & Shopee Live",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win",
+    "build:mac": "electron-builder --mac"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.livaagency.livewatch",
+    "productName": "Liva LiveWatch",
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "renderer.js",
+      "styles.css"
+    ],
+    "win": {
+      "target": ["nsis", "portable"]
+    },
+    "mac": {
+      "target": ["dmg"]
+    }
+  }
+}

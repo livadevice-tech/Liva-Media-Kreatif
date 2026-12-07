@@ -1,0 +1,100 @@
+const { app, BrowserWindow, ipcMain, session } = require("electron");
+const path = require("path");
+
+const SHARED_PARTITION = "persist:livewatch";
+const DESKTOP_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
+
+let mainWindow = null;
+
+function createMainWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1600,
+    height: 960,
+    minWidth: 1024,
+    minHeight: 640,
+    title: "Liva LiveWatch — Multi-Stream Dashboard",
+    backgroundColor: "#0b1120",
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: true,
+    },
+  });
+
+  mainWindow.maximize();
+  mainWindow.loadFile(path.join(__dirname, "index.html"));
+
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+}
+
+function openAuthLoginWindow(platform) {
+  const url =
+    platform === "shopee"
+      ? "https://shopee.co.id/buyer/login"
+      : "https://www.tiktok.com/login";
+
+  const loginWin = new BrowserWindow({
+    width: 520,
+    height: 740,
+    parent: mainWindow || undefined,
+    title:
+      platform === "shopee"
+        ? "Login Penonton Shopee — Liva LiveWatch"
+        : "Login Penonton TikTok — Liva LiveWatch",
+    backgroundColor: "#0f172a",
+    autoHideMenuBar: true,
+    webPreferences: {
+      partition: SHARED_PARTITION,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  loginWin.webContents.setUserAgent(DESKTOP_USER_AGENT);
+  loginWin.loadURL(url);
+
+  loginWin.on("closed", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("livewatch:auth-window-closed", { platform });
+    }
+  });
+}
+
+app.whenReady().then(() => {
+  const sharedSession = session.fromPartition(SHARED_PARTITION);
+  sharedSession.setUserAgent(DESKTOP_USER_AGENT);
+
+  // Strip restrictive frame headers only inside the dedicated LiveWatch partition
+  sharedSession.webRequest.onHeadersReceived((details, callback) => {
+    const headers = { ...details.responseHeaders };
+    delete headers["x-frame-options"];
+    delete headers["X-Frame-Options"];
+    callback({ responseHeaders: headers });
+  });
+
+  createMainWindow();
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createMainWindow();
+    }
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") {
+    app.quit();
+  }
+});
+
+ipcMain.handle("livewatch:open-login", (_event, platform) => {
+  openAuthLoginWindow(platform === "shopee" ? "shopee" : "tiktok");
+  return { ok: true };
+});
+
+ipcMain.handle("livewatch:get-user-agent", () => DESKTOP_USER_AGENT);

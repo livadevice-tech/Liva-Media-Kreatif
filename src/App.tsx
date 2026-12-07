@@ -165,6 +165,7 @@ import { CheckoutConfigModal } from "./components/admin/CheckoutConfigModal";
 import { CheckoutDetailModal } from "./components/admin/CheckoutDetailModal";
 import { EditAttendanceLogModal } from "./components/admin/EditAttendanceLogModal";
 import { HostMonitoringPanel } from "./components/admin/HostMonitoringPanel";
+import { LiveOperationsPanel } from "./components/admin/LiveOperationsPanel";
 import {
   CHECKOUT_CONFIG_SETTING_KEY,
   DEFAULT_CHECKOUT_FORM_CONFIG,
@@ -14651,6 +14652,19 @@ export default function App() {
                       <LazyToolsWorkspace />
                     </Suspense>
                   </div>
+                )}
+                {/* ==================== LIVE OPERATIONS (LIVA LIVEWATCH) ==================== */}
+                {operatorTab === "live_operations" && (
+                  <LiveOperationsPanel
+                    logs={deduplicatedLogs}
+                    schedules={schedules}
+                    brands={
+                      clientBrands.length > 0
+                        ? clientBrands.filter((b) => b.isActive !== false).map((b) => b.name)
+                        : activeBrands
+                    }
+                    canEdit={canEditCurrentTab}
+                  />
                 )}
                 {/* ==================== MONITORING HOST (PERFORMANCE & KEDISIPLINAN) ==================== */}
                 {operatorTab === "evaluasi_sp" && (

@@ -1,0 +1,708 @@
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Radio,
+  Plus,
+  Trash2,
+  Pencil,
+  ExternalLink,
+  Monitor,
+  Search,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Eye,
+  EyeOff,
+  X,
+  Tv,
+  Users,
+} from "lucide-react";
+import type { AttendanceLog, ShiftSchedule } from "../../types";
+import { settingsApi } from "../../api";
+import {
+  LIVE_OPERATIONS_SETTING_KEY,
+  type LiveOperationStream,
+  type LiveStreamPlatform,
+  detectStreamPlatformFromUrl,
+  normalizeLiveOperationStreams,
+  normalizeLiveStreamUrl,
+  resolveOnAirHostForStream,
+} from "../../shared/utils/liveOperations";
+
+interface LiveOperationsPanelProps {
+  logs: AttendanceLog[];
+  schedules: ShiftSchedule[];
+  brands: string[];
+  canEdit?: boolean;
+}
+
+function getLocalYMD(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
+  logs,
+  schedules,
+  brands,
+  canEdit = true,
+}) => {
+  const [streams, setStreams] = useState<LiveOperationStream[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Form state
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [platform, setPlatform] = useState<LiveStreamPlatform>("tiktok");
+  const [name, setName] = useState("");
+  const [brandName, setBrandName] = useState("");
+  const [urlInput, setUrlInput] = useState("");
+  const [studio, setStudio] = useState("Bandar Lampung");
+
+  // View filters
+  const [searchQuery, setSearchQuery] = useState("");
+  const [platformFilter, setPlatformFilter] = useState<"all" | LiveStreamPlatform>("all");
+  const [studioFilter, setStudioFilter] = useState<string>("all");
+  const [gridCols, setGridCols] = useState<3 | 4 | 5>(4);
+  const [showDesktopGuide, setShowDesktopGuide] = useState(false);
+
+  const todayYmd = useMemo(() => getLocalYMD(new Date()), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setIsLoading(true);
+    settingsApi
+      .get<LiveOperationStream[]>(LIVE_OPERATIONS_SETTING_KEY)
+      .then((res) => {
+        if (!cancelled) {
+          setStreams(normalizeLiveOperationStreams(res));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setStreams([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const persistStreams = async (next: LiveOperationStream[]) => {
+    setStreams(next);
+    setIsSaving(true);
+    setErrorMsg(null);
+    try {
+      await settingsApi.save(LIVE_OPERATIONS_SETTING_KEY, next);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Gagal menyimpan daftar stream ke server.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const resetForm = () => {
+    setEditingId(null);
+    setName("");
+    setBrandName("");
+    setUrlInput("");
+    setPlatform("tiktok");
+    setStudio("Bandar Lampung");
+  };
+
+  const handleUrlChange = (val: string) => {
+    setUrlInput(val);
+    const detected = detectStreamPlatformFromUrl(val);
+    if (detected) setPlatform(detected);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEdit) return;
+    const trimmedName = name.trim();
+    const trimmedUrl = urlInput.trim();
+    if (!trimmedName || !trimmedUrl) {
+      setErrorMsg("Nama layar dan link/username akun wajib diisi.");
+      return;
+    }
+
+    const normalized = normalizeLiveStreamUrl(platform, trimmedUrl);
+    if (!normalized.url) {
+      setErrorMsg("URL stream tidak valid.");
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    let next: LiveOperationStream[];
+    if (editingId) {
+      next = streams.map((s) =>
+        s.id === editingId
+          ? {
+              ...s,
+              name: trimmedName,
+              brandName: brandName.trim(),
+              platform,
+              url: normalized.url,
+              handleOrId: normalized.handleOrId,
+              studio,
+              updatedAt: nowIso,
+            }
+          : s,
+      );
+    } else {
+      const created: LiveOperationStream = {
+        id: `stream_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: trimmedName,
+        brandName: brandName.trim(),
+        platform,
+        url: normalized.url,
+        handleOrId: normalized.handleOrId,
+        studio,
+        isActive: true,
+        order: streams.length,
+        createdAt: nowIso,
+      };
+      next = [...streams, created];
+    }
+
+    resetForm();
+    await persistStreams(next);
+  };
+
+  const handleStartEdit = (stream: LiveOperationStream) => {
+    setEditingId(stream.id);
+    setName(stream.name);
+    setBrandName(stream.brandName || "");
+    setPlatform(stream.platform);
+    setUrlInput(stream.handleOrId || stream.url);
+    setStudio(stream.studio || "Bandar Lampung");
+  };
+
+  const handleToggleActive = async (id: string) => {
+    if (!canEdit) return;
+    const next = streams.map((s) =>
+      s.id === id ? { ...s, isActive: !s.isActive, updatedAt: new Date().toISOString() } : s,
+    );
+    await persistStreams(next);
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!canEdit) return;
+    const next = streams.filter((s) => s.id !== id).map((s, idx) => ({ ...s, order: idx }));
+    if (editingId === id) resetForm();
+    await persistStreams(next);
+  };
+
+  const enrichedStreams = useMemo(() => {
+    return streams.map((stream) => ({
+      stream,
+      onAirHost: resolveOnAirHostForStream(stream, logs, schedules, todayYmd),
+    }));
+  }, [streams, logs, schedules, todayYmd]);
+
+  const filteredActiveStreams = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return enrichedStreams.filter(({ stream, onAirHost }) => {
+      if (!stream.isActive) return false;
+      if (platformFilter !== "all" && stream.platform !== platformFilter) return false;
+      if (studioFilter !== "all" && stream.studio !== studioFilter) return false;
+      if (q) {
+        const hay = `${stream.name} ${stream.brandName || ""} ${stream.handleOrId || ""} ${onAirHost?.hostName || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [enrichedStreams, searchQuery, platformFilter, studioFilter]);
+
+  const onAirCount = useMemo(
+    () => enrichedStreams.filter((e) => e.onAirHost?.status === "on_air").length,
+    [enrichedStreams],
+  );
+
+  const gridColsClass =
+    gridCols === 3
+      ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+      : gridCols === 5
+        ? "grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5"
+        : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+
+  return (
+    <div className="space-y-4 animate-fadeIn">
+      {/* Top Bar */}
+      <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center shrink-0">
+            <Radio className="w-5 h-5 text-indigo-300" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-black tracking-tight">
+                Liva LiveWatch — Live Operations
+              </h2>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold inline-flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                {onAirCount} Host On-Air
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-white/10 text-slate-300 text-[10px] font-mono font-bold">
+                {streams.filter((s) => s.isActive).length} Layar Aktif
+              </span>
+            </div>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Kelola daftar akun TikTok Live &amp; Shopee Live di sini. Daftar otomatis tersinkron ke aplikasi desktop{" "}
+              <strong className="text-slate-200">Liva LiveWatch (TV Monitoring)</strong> untuk menonton multi-layar sekaligus.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowDesktopGuide((v) => !v)}
+            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+          >
+            <Tv className="w-4 h-4" />
+            <span>Buka di TV Monitoring (Desktop App)</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Desktop App Guide Drawer */}
+      {showDesktopGuide && (
+        <div className="bg-indigo-50/90 border border-indigo-200 rounded-2xl p-4 sm:p-5 space-y-2.5 text-xs text-indigo-950 animate-fadeIn">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 font-black text-sm text-indigo-900">
+              <Monitor className="w-4 h-4 text-indigo-600" />
+              <span>Cara Menjalankan Multi-Layar Video Live di TV Monitoring (Liva LiveWatch)</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDesktopGuide(false)}
+              className="p-1 rounded-lg text-indigo-500 hover:bg-indigo-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="text-indigo-900/80 leading-relaxed">
+            Karena TikTok &amp; Shopee memblokir pemutaran video di dalam iframe browser biasa, gunakan aplikasi desktop{" "}
+            <strong>Liva LiveWatch</strong> (folder <code className="px-1.5 py-0.5 bg-white rounded border border-indigo-200 font-mono text-[11px]">livewatch-desktop</code>) di PC monitoring TV Anda.
+          </p>
+          <ol className="list-decimal list-inside space-y-1 text-indigo-900/90 font-medium">
+            <li>
+              Jalankan <code className="px-1.5 py-0.5 bg-white rounded border border-indigo-200 font-mono text-[11px]">cd livewatch-desktop && npm install && npm start</code> (atau build installer Windows <code className="px-1.5 py-0.5 bg-white rounded border border-indigo-200 font-mono text-[11px]">npm run build:win</code>).
+            </li>
+            <li>
+              Login dengan akun Admin Liva di sidebar kiri aplikasi → seluruh daftar stream yang Anda simpan di halaman ini langsung tampil sebagai grid video live real-time (3–6 layar per baris).
+            </li>
+            <li>
+              <strong>TikTok Live</strong> langsung dapat ditonton tanpa login; untuk <strong>Shopee Live</strong>, klik ikon Shopee di pojok kiri atas aplikasi 1 kali untuk login sebagai penonton biasa.
+            </li>
+          </ol>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center justify-between gap-2">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="text-rose-500 hover:text-rose-700 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Split Layout: Left Stream Manager + Right Live Wall */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Left Sidebar: Add & Manage Streams */}
+        <div className="lg:col-span-4 xl:col-span-3 space-y-4">
+          {canEdit && (
+            <form
+              onSubmit={handleSubmit}
+              className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  {editingId ? "Edit Stream" : "Tambah Stream Baru"}
+                </h3>
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="text-[11px] font-bold text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                )}
+              </div>
+
+              {/* Platform Picker */}
+              <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setPlatform("tiktok")}
+                  className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                    platform === "tiktok"
+                      ? "bg-slate-900 text-white shadow-2xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  TikTok Live
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlatform("shopee")}
+                  className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                    platform === "shopee"
+                      ? "bg-orange-500 text-white shadow-2xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  Shopee Live
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Nama Layar / Akun
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Contoh: RHC PUSAT / SARIAYU 2"
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-semibold text-slate-800 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  {platform === "tiktok" ? "Username (@) atau Link TikTok Live" : "Link Shopee Live / Toko"}
+                </label>
+                <input
+                  type="text"
+                  value={urlInput}
+                  onChange={(e) => handleUrlChange(e.target.value)}
+                  placeholder={
+                    platform === "tiktok"
+                      ? "@sariayuofficial atau https://tiktok.com/@.../live"
+                      : "https://live.shopee.co.id/..."
+                  }
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-mono text-slate-800 outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    Hubungkan Brand
+                  </label>
+                  <select
+                    value={brandName}
+                    onChange={(e) => setBrandName(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-semibold text-slate-700 outline-none"
+                  >
+                    <option value="">-- Opsional --</option>
+                    {brands.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    Studio
+                  </label>
+                  <select
+                    value={studio}
+                    onChange={(e) => setStudio(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-semibold text-slate-700 outline-none"
+                  >
+                    <option value="Bandar Lampung">Bandar Lampung</option>
+                    <option value="Talang Padang">Talang Padang</option>
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors disabled:opacity-50"
+              >
+                {isSaving ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" />
+                )}
+                <span>{editingId ? "Simpan Perubahan" : "Tambah ke LiveWatch"}</span>
+              </button>
+            </form>
+          )}
+
+          {/* Saved Stream Directory */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                Daftar Akun Tersimpan
+              </h3>
+              <span className="text-[11px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+                {streams.length}
+              </span>
+            </div>
+            <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+              {isLoading ? (
+                <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-400">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Memuat daftar stream...</span>
+                </div>
+              ) : streams.length === 0 ? (
+                <div className="py-8 px-4 text-center text-xs text-slate-400">
+                  Belum ada akun live tersimpan. Tambahkan akun TikTok atau Shopee di atas.
+                </div>
+              ) : (
+                streams.map((stream) => (
+                  <div
+                    key={stream.id}
+                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2 transition-colors ${
+                      stream.isActive ? "bg-white" : "bg-slate-50/70 opacity-60"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            stream.platform === "shopee" ? "bg-orange-500" : "bg-slate-900"
+                          }`}
+                        />
+                        <span className="text-xs font-bold text-slate-900 truncate">
+                          {stream.name}
+                        </span>
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+                        {stream.handleOrId || stream.url}
+                      </div>
+                    </div>
+
+                    {canEdit && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(stream.id)}
+                          title={stream.isActive ? "Sembunyikan dari wall" : "Tampilkan di wall"}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+                        >
+                          {stream.isActive ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEdit(stream)}
+                          title="Edit stream"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(stream.id)}
+                          title="Hapus stream"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Right Panel: Live Operations Monitoring Wall */}
+        <div className="lg:col-span-8 xl:col-span-9 space-y-4">
+          {/* Wall Filter Toolbar */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari akun, brand, atau nama host..."
+                className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 text-xs font-medium text-slate-800 outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex bg-slate-100 p-1 rounded-xl">
+                {(
+                  [
+                    { id: "all", label: "Semua" },
+                    { id: "tiktok", label: "TikTok" },
+                    { id: "shopee", label: "Shopee" },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setPlatformFilter(p.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
+                      platformFilter === p.id
+                        ? p.id === "shopee"
+                          ? "bg-orange-500 text-white"
+                          : p.id === "tiktok"
+                            ? "bg-slate-900 text-white"
+                            : "bg-indigo-600 text-white"
+                        : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                value={studioFilter}
+                onChange={(e) => setStudioFilter(e.target.value)}
+                className="h-8 px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-700 outline-none"
+              >
+                <option value="all">Semua Studio</option>
+                <option value="Bandar Lampung">Bandar Lampung</option>
+                <option value="Talang Padang">Talang Padang</option>
+              </select>
+
+              <div className="hidden sm:inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                {([3, 4, 5] as const).map((cols) => (
+                  <button
+                    key={cols}
+                    type="button"
+                    onClick={() => setGridCols(cols)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold cursor-pointer ${
+                      gridCols === cols ? "bg-white text-indigo-700 shadow-2xs" : "text-slate-500"
+                    }`}
+                  >
+                    {cols}/baris
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Stream Grid */}
+          {filteredActiveStreams.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center space-y-2">
+              <Radio className="w-8 h-8 text-slate-300 mx-auto" />
+              <div className="text-sm font-black text-slate-700">
+                Belum ada layar live yang ditampilkan
+              </div>
+              <p className="text-xs text-slate-400 max-w-md mx-auto">
+                Tambahkan link akun TikTok Live atau Shopee Live di panel sebelah kiri. Semua akun yang ditambahkan akan langsung muncul di sini dan tersinkron ke aplikasi TV Monitoring (Liva LiveWatch).
+              </p>
+            </div>
+          ) : (
+            <div className={`grid ${gridColsClass} gap-3.5`}>
+              {filteredActiveStreams.map(({ stream, onAirHost }) => (
+                <div
+                  key={stream.id}
+                  className="bg-slate-900 text-white rounded-2xl border border-slate-800 overflow-hidden shadow-sm flex flex-col justify-between hover:border-indigo-500/60 transition-all"
+                >
+                  {/* Card Top Bar */}
+                  <div className="p-3.5 border-b border-slate-800/90 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
+                              stream.platform === "shopee"
+                                ? "bg-orange-500 text-white"
+                                : "bg-white text-slate-900"
+                            }`}
+                          >
+                            {stream.platform}
+                          </span>
+                          {stream.studio && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px] font-bold">
+                              {stream.studio}
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="text-sm font-black text-white truncate mt-1.5">
+                          {stream.name}
+                        </h4>
+                        <div className="text-[10px] font-mono text-slate-400 truncate">
+                          {stream.handleOrId || stream.url}
+                        </div>
+                      </div>
+
+                      {onAirHost?.status === "on_air" ? (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[9px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          ON AIR
+                        </span>
+                      ) : onAirHost?.status === "scheduled" ? (
+                        <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30 text-[9px] font-bold shrink-0">
+                          Terjadwal
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[9px] font-bold shrink-0">
+                          Standby
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Host On-Air Info Body */}
+                  <div className="p-3.5 bg-slate-950/60 space-y-2.5 flex-1 flex flex-col justify-between">
+                    {onAirHost ? (
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
+                          <Users className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                          <span className="truncate">{onAirHost.hostName}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 flex items-center gap-2 flex-wrap">
+                          <span>{onAirHost.shiftHours || "-"}</span>
+                          {onAirHost.checkInTime && (
+                            <span className="inline-flex items-center gap-1 text-emerald-400 font-mono">
+                              <Clock className="w-3 h-3" />
+                              IN {String(onAirHost.checkInTime).slice(0, 5)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-500 italic">
+                        Belum ada host check-in untuk brand ini hari ini.
+                      </div>
+                    )}
+
+                    <div className="pt-2 flex items-center gap-2">
+                      <a
+                        href={stream.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Tonton Live</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setShowDesktopGuide(true)}
+                        title="Tampilkan di grid TV Monitoring via Liva LiveWatch Desktop"
+                        className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer transition-colors"
+                      >
+                        <Tv className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

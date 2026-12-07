@@ -111,7 +111,6 @@ export const SIDEBAR_NAVIGATION_GROUPS: SidebarCategoryGroup[] = [
         categoryKey: "cat-operasional",
         categoryLabel: "Operasional",
         icon: Radio,
-        isPlaceholder: true,
       },
       {
         tabId: "studio_management",
