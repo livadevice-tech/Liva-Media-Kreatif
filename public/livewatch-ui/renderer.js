@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.16";
+const UI_BUILD_VERSION = "1.0.17";
 const DESKTOP_CHROME_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
@@ -291,7 +291,7 @@ function renderStreamGrid() {
                 let best = null;
                 let bestScore = 0;
                 for (const v of videos) {
-                  if (v.paused && v.readyState >= 2) {
+                  if (v.paused) {
                     v.muted = true;
                     v.play().catch(() => {});
                   }
@@ -301,6 +301,17 @@ function renderStreamGrid() {
                   if (score > bestScore) {
                     best = v;
                     bestScore = score;
+                  }
+                }
+                if (!best) {
+                  // Auto-click TikTok "Watch LIVE" / "Play" overlay buttons if stream is waiting for interaction
+                  const btns = document.querySelectorAll('button, [role="button"]');
+                  for (const b of btns) {
+                    const txt = (b.textContent || "").trim().toLowerCase();
+                    if (txt === "watch live" || txt === "tonton live" || txt === "play") {
+                      b.click();
+                      break;
+                    }
                   }
                 }
                 for (const v of videos) {
@@ -355,25 +366,32 @@ function renderStreamGrid() {
         setTimeout(syncVideoAspectRatio, 3000);
         setTimeout(syncVideoAspectRatio, 6000);
 
-        // Auto-recover if TikTok mobile web gets stuck on loading skeleton (1 automatic retry)
-        if (!webview.dataset.autoRetried) {
+        // Auto-recover if a TikTok stream stalls on gray player box (up to 2 automatic retries)
+        const retryCount = Number(webview.dataset.autoRetryCount || "0");
+        if (retryCount < 2) {
           setTimeout(() => {
-            if (!webview.isConnected || webview.dataset.autoRetried === "1") return;
+            if (!webview.isConnected) return;
+            const currentRetries = Number(webview.dataset.autoRetryCount || "0");
+            if (currentRetries >= 2) return;
             webview
               .executeJavaScript(
                 `(() => {
-                  const v = document.querySelector('video');
-                  return Boolean(v && v.videoWidth > 0 && v.readyState >= 2);
+                  const videos = Array.from(document.querySelectorAll('video'));
+                  for (const v of videos) {
+                    if (v.paused) { v.muted = true; v.play().catch(() => {}); }
+                    if (v.videoWidth > 0 && v.readyState >= 2) return true;
+                  }
+                  return false;
                 })()`,
               )
               .then((playing) => {
                 if (!playing && webview.isConnected) {
-                  webview.dataset.autoRetried = "1";
+                  webview.dataset.autoRetryCount = String(currentRetries + 1);
                   webview.reload();
                 }
               })
               .catch(() => {});
-          }, 12000);
+          }, retryCount === 0 ? 10000 : 14000);
         }
 
         // Poll real live viewer count & live duration directly from TikTok / Shopee DOM + state
@@ -410,12 +428,13 @@ function renderStreamGrid() {
                 let durationText = "";
                 let startEpochSec = 0;
 
-                // 1) Try TikTok / Shopee viewer count selectors
+                // 1) Try TikTok / Shopee viewer count selectors (prefer explicit DOM counter first)
                 const viewerSelectors = [
                   '[data-e2e="live-people-count"]',
                   '[data-e2e="live-room-viewer-count"]',
-                  '[data-e2e*="viewer"]',
-                  '[data-e2e*="people"]',
+                  '[data-e2e="user-count"]',
+                  '[data-e2e*="people-count"]',
+                  '[data-e2e*="viewer-count"]',
                   '[class*="PeopleCount"]',
                   '[class*="ViewerCount"]',
                   '[class*="AudienceCount"]',
@@ -432,7 +451,7 @@ function renderStreamGrid() {
                   }
                 }
 
-                // 2) Scan compact leaf elements for HH:MM:SS timer & viewer number next to SVG icon
+                // 2) Scan compact leaf elements for HH:MM:SS timer & viewer count next to user/eye icon
                 const nodes = document.querySelectorAll("span, div, p");
                 for (let i = 0; i < nodes.length; i++) {
                   const el = nodes[i];
@@ -446,7 +465,7 @@ function renderStreamGrid() {
                     const parent = el.parentElement;
                     if (parent && parent.querySelector("svg")) {
                       const cls = ((parent.className || "") + " " + (el.className || "")).toLowerCase();
-                      if (cls.includes("view") || cls.includes("people") || cls.includes("user") || cls.includes("watch") || cls.includes("audience") || cls.includes("count")) {
+                      if (cls.includes("people") || cls.includes("viewer") || cls.includes("audience") || cls.includes("watch")) {
                         viewers = txt;
                       }
                     }
@@ -454,7 +473,7 @@ function renderStreamGrid() {
                   if (viewers && durationText) break;
                 }
 
-                // 3) Inspect TikTok hydration JSON if present (non-zero liveRoom userCount & create_time)
+                // 3) Inspect TikTok hydration JSON if present (specifically LiveRoom.liveRoomUserInfo.liveRoom)
                 try {
                   const scriptIds = ["SIGI_STATE", "__UNIVERSAL_DATA_FOR_REHYDRATION__"];
                   for (const id of scriptIds) {
@@ -462,9 +481,19 @@ function renderStreamGrid() {
                     if (!sc || !sc.textContent) continue;
                     const raw = sc.textContent;
                     if (!viewers) {
-                      const mLiveRoom = raw.match(/"liveRoom"\\s*:\\s*\\{[\\s\\S]{0,600}?"userCount"\\s*:\\s*([1-9]\\d*)/);
-                      const mView = mLiveRoom || raw.match(/"(?:userCount|user_count|viewer_count|viewerCount)"\\s*:\\s*([1-9]\\d*)/);
-                      if (mView) viewers = mView[1];
+                      const parsed = JSON.parse(raw);
+                      const lr =
+                        parsed?.LiveRoom?.liveRoomUserInfo?.liveRoom ||
+                        parsed?.__DEFAULT_SCOPE__?.["webapp.live-detail"]?.liveRoom?.liveRoomUserInfo?.liveRoom ||
+                        null;
+                      const cnt =
+                        lr?.liveRoomStats?.userCount ??
+                        lr?.userCount ??
+                        lr?.user_count ??
+                        null;
+                      if (cnt != null && Number(cnt) > 0) {
+                        viewers = String(cnt);
+                      }
                     }
                     if (!startEpochSec) {
                       const mStart = raw.match(/"(?:create_time|createTime|startTime|liveStartTime)"\\s*:\\s*(\\d{10})/);
@@ -473,15 +502,23 @@ function renderStreamGrid() {
                   }
                 } catch {}
 
-                // 4) Fallback: video.currentTime if playing
+                // 4) Video dimensions + fallback currentTime
                 const v = document.querySelector('video[data-liva-main-video="1"]') || document.querySelector('video');
                 const videoSec = v && Number.isFinite(v.currentTime) && v.currentTime > 1 ? Math.floor(v.currentTime) : 0;
+                const vw = v && v.videoWidth ? v.videoWidth : 0;
+                const vh = v && v.videoHeight ? v.videoHeight : 0;
 
-                return { viewers, durationText, startEpochSec, videoSec };
+                return { viewers, durationText, startEpochSec, videoSec, vw, vh };
               })()`,
             )
             .then((info) => {
               if (!info) return;
+              if (info.vw > 0 && info.vh > 0) {
+                const ratio = info.vw / info.vh;
+                if (ratio >= 0.42 && ratio <= 1.85) {
+                  stage.style.aspectRatio = `${info.vw} / ${info.vh}`;
+                }
+              }
               if (viewersEl && info.viewers) {
                 viewersEl.textContent = `👁 ${formatViewerCount(info.viewers)}`;
               }
