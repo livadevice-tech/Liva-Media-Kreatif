@@ -184,28 +184,11 @@ async function syncFromLivaServer() {
   statusEl.textContent = "Menghubungkan ke server Liva...";
 
   try {
-    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ username, password }),
-    });
-    if (!loginRes.ok) {
-      throw new Error(`Login gagal (${loginRes.status})`);
+    const result = await window.liveWatchBridge.syncServer({ baseUrl, username, password });
+    if (!result?.ok) {
+      throw new Error(result?.error || "Login gagal");
     }
-    const loginData = await loginRes.json();
-    const token = loginData?.token || "";
-
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const streamsRes = await fetch(`${baseUrl}/api/settings/liva_live_operations_streams`, {
-      method: "GET",
-      headers,
-      credentials: "include",
-    });
-    if (!streamsRes.ok) {
-      throw new Error(`Gagal memuat stream (${streamsRes.status})`);
-    }
-    const remoteStreams = await streamsRes.json();
+    const remoteStreams = result.streams;
     if (Array.isArray(remoteStreams) && remoteStreams.length > 0) {
       streams = remoteStreams.map((item, idx) => ({
         id: String(item.id || `remote_${idx}`),
@@ -222,6 +205,8 @@ async function syncFromLivaServer() {
       badgeEl.classList.add("ok");
       statusEl.textContent = `Berhasil memuat ${streams.length} stream dari Liva.`;
     } else {
+      badgeEl.textContent = "Terhubung";
+      badgeEl.classList.add("ok");
       statusEl.textContent = "Terhubung, tapi belum ada stream tersimpan di server Liva.";
     }
   } catch (err) {

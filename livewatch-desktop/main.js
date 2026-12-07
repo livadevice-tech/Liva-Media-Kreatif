@@ -98,3 +98,70 @@ ipcMain.handle("livewatch:open-login", (_event, platform) => {
 });
 
 ipcMain.handle("livewatch:get-user-agent", () => DESKTOP_USER_AGENT);
+
+ipcMain.handle("livewatch:sync-server", async (_event, payload) => {
+  const baseUrl = String(payload?.baseUrl || "").trim().replace(/\/+$/, "");
+  const username = String(payload?.username || "").trim();
+  const password = String(payload?.password || "");
+
+  if (!baseUrl || !username || !password) {
+    return { ok: false, error: "Isi URL server, username, dan password admin Liva." };
+  }
+
+  try {
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "admin", username, password }),
+    });
+
+    if (!loginRes.ok) {
+      const errBody = await loginRes.json().catch(() => ({}));
+      return {
+        ok: false,
+        error: errBody?.error || `Login gagal (${loginRes.status})`,
+      };
+    }
+
+    // Collect Set-Cookie headers from Node fetch (supports getSetCookie or single header)
+    let cookieHeader = "";
+    if (typeof loginRes.headers.getSetCookie === "function") {
+      cookieHeader = loginRes.headers
+        .getSetCookie()
+        .map((c) => c.split(";")[0])
+        .join("; ");
+    } else {
+      const rawCookie = loginRes.headers.get("set-cookie") || "";
+      cookieHeader = rawCookie
+        .split(/,(?=[^;]+=[^;]+)/)
+        .map((c) => c.trim().split(";")[0])
+        .join("; ");
+    }
+
+    const streamsRes = await fetch(`${baseUrl}/api/settings/liva_live_operations_streams`, {
+      method: "GET",
+      headers: cookieHeader ? { Cookie: cookieHeader } : {},
+    });
+
+    if (!streamsRes.ok) {
+      const errBody = await streamsRes.json().catch(() => ({}));
+      return {
+        ok: false,
+        error: errBody?.error || `Gagal memuat stream (${streamsRes.status})`,
+      };
+    }
+
+    const remoteData = await streamsRes.json();
+    const list = Array.isArray(remoteData)
+      ? remoteData
+      : Array.isArray(remoteData?.value)
+        ? remoteData.value
+        : [];
+    return { ok: true, streams: list };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err?.message || "Gagal terhubung ke server Liva.",
+    };
+  }
+});
