@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.10";
+const UI_BUILD_VERSION = "1.0.11";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -247,7 +247,7 @@ function renderStreamGrid() {
               min-height: 100vh !important;
               max-width: 100vw !important;
               max-height: 100vh !important;
-              object-fit: cover !important;
+              object-fit: contain !important;
               visibility: visible !important;
               opacity: 1 !important;
               z-index: 2147483647 !important;
@@ -316,6 +316,50 @@ function renderStreamGrid() {
             })();
           `,
           )
+          .catch(() => {});
+
+        // Dynamically match the tile frame's aspect-ratio to the live video's native resolution (e.g. 9:16)
+        const syncVideoAspectRatio = () => {
+          if (!webview.isConnected) return;
+          webview
+            .executeJavaScript(
+              `(() => {
+                const v = document.querySelector('video[data-liva-main-video="1"]') || document.querySelector('video');
+                if (!v || !v.videoWidth || !v.videoHeight) return null;
+                return { w: v.videoWidth, h: v.videoHeight };
+              })()`,
+            )
+            .then((dim) => {
+              if (!dim || !dim.w || !dim.h) return;
+              const ratio = dim.w / dim.h;
+              if (ratio >= 0.42 && ratio <= 1.85) {
+                stage.style.aspectRatio = `${dim.w} / ${dim.h}`;
+              }
+            })
+            .catch(() => {});
+        };
+        setTimeout(syncVideoAspectRatio, 1200);
+        setTimeout(syncVideoAspectRatio, 3000);
+        setTimeout(syncVideoAspectRatio, 6000);
+      });
+
+      webview.addEventListener("media-started-playing", () => {
+        webview
+          .executeJavaScript(
+            `(() => {
+              if (window.__applyLivaVideoFit) window.__applyLivaVideoFit();
+              const v = document.querySelector('video[data-liva-main-video="1"]') || document.querySelector('video');
+              if (!v || !v.videoWidth || !v.videoHeight) return null;
+              return { w: v.videoWidth, h: v.videoHeight };
+            })()`,
+          )
+          .then((dim) => {
+            if (!dim || !dim.w || !dim.h) return;
+            const ratio = dim.w / dim.h;
+            if (ratio >= 0.42 && ratio <= 1.85) {
+              stage.style.aspectRatio = `${dim.w} / ${dim.h}`;
+            }
+          })
           .catch(() => {});
       });
 

@@ -593,13 +593,13 @@ select:focus {
   border-radius: 12px;
   overflow: hidden;
   background: #000000;
-  aspect-ratio: 9 / 14;
-  min-height: 360px;
-  flex: 1;
+  aspect-ratio: 9 / 16;
+  width: calc(100% - 20px);
 }
 
 .stream-tile.focused .tile-stage {
-  aspect-ratio: auto;
+  aspect-ratio: auto !important;
+  flex: 1;
   min-height: 0;
 }
 
