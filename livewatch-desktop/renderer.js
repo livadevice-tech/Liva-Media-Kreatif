@@ -1,8 +1,9 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.27";
+const UI_BUILD_VERSION = "1.0.28";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
+const REMOTE_STREAMS_API_URL = "https://system.livaagency.com/api/settings/liva_live_operations_streams";
 
 let streams = [];
 let desktopUserAgent = "";
@@ -949,53 +950,107 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-async function syncFromLivaServer() {
-  const serverInput = document.getElementById("livaServerUrl");
-  const userInput = document.getElementById("livaUsername");
-  const passInput = document.getElementById("livaPassword");
+let lastRemoteStreamsSig = "";
+
+async function syncFromLivaServer(isManual = false) {
   const statusEl = document.getElementById("syncStatusText");
   const badgeEl = document.getElementById("syncBadge");
 
-  const baseUrl = String(serverInput.value || "").trim().replace(/\/+$/, "");
-  const username = String(userInput.value || "").trim();
-  const password = String(passInput.value || "");
-
-  if (!baseUrl || !username || !password) {
-    statusEl.textContent = "Isi URL server, username, dan password admin Liva.";
-    return;
+  if (isManual && statusEl) {
+    statusEl.textContent = "Menyinkronkan dari database website...";
   }
 
-  localStorage.setItem(SERVER_CFG_KEY, JSON.stringify({ baseUrl, username }));
-  statusEl.textContent = "Menghubungkan ke server Liva...";
-
   try {
-    const result = await window.liveWatchBridge.syncServer({ baseUrl, username, password });
-    if (!result?.ok) {
-      throw new Error(result?.error || "Login gagal");
+    const res = await fetch(`${REMOTE_STREAMS_API_URL}?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
     }
-    const remoteStreams = result.streams;
-    if (Array.isArray(remoteStreams) && remoteStreams.length > 0) {
-      streams = remoteStreams.map((item, idx) => ({
-        id: String(item.id || `remote_${idx}`),
-        name: String(item.name || "Stream"),
-        platform: item.platform === "shopee" ? "shopee" : "tiktok",
-        url: String(item.url || ""),
-        handleOrId: String(item.handleOrId || item.url || ""),
-        isActive: item.isActive !== false,
-      }));
+    const remoteData = await res.json();
+    const remoteList = Array.isArray(remoteData)
+      ? remoteData
+      : Array.isArray(remoteData?.value)
+        ? remoteData.value
+        : [];
+
+    const mappedRemote = remoteList
+      .map((item, idx) => {
+        const platform = item.platform === "shopee" ? "shopee" : "tiktok";
+        const rawUrl = String(item.url || item.handleOrId || "").trim();
+        const normalized = normalizeUrl(platform, rawUrl);
+        return {
+          id: String(item.id || `remote_${idx}`),
+          name: String(item.name || "Stream"),
+          platform,
+          url: normalized.url || rawUrl,
+          handleOrId: String(item.handleOrId || normalized.handleOrId || rawUrl),
+          isActive: item.isActive !== false,
+        };
+      })
+      .filter((item) => Boolean(item.url));
+
+    const nextSig = mappedRemote
+      .map((s) => `${s.id}|${s.name}|${s.platform}|${s.url}|${s.isActive ? 1 : 0}`)
+      .join("||");
+
+    const nowTime = new Date().toLocaleTimeString("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+
+    if (mappedRemote.length > 0 && (nextSig !== lastRemoteStreamsSig || isManual)) {
+      const prevById = new Map(streams.map((s) => [s.id, s]));
+      // Keep any local-only custom streams added manually in desktop (prefix "stream_")
+      const localOnly = streams.filter(
+        (s) => s.id.startsWith("stream_") && !mappedRemote.some((r) => r.id === s.id),
+      );
+      streams = [...mappedRemote, ...localOnly];
+      lastRemoteStreamsSig = nextSig;
+
+      // If an existing stream's URL or name changed on website, update ONLY that tile cleanly
+      for (const updated of mappedRemote) {
+        const prev = prevById.get(updated.id);
+        if (prev && (prev.url !== updated.url || prev.name !== updated.name)) {
+          const tile = document.querySelector(`.stream-tile[data-id="${CSS.escape(updated.id)}"]`);
+          if (tile) {
+            const nameEl = tile.querySelector(".tile-account-name");
+            if (nameEl) nameEl.textContent = updated.name;
+            if (prev.url !== updated.url) {
+              const wv = tile.querySelector("webview");
+              tile.querySelector(`[data-tile-guard="${updated.id}"]`)?.classList.remove("show");
+              if (wv) {
+                wv.loadURL(updated.url).catch(() => {
+                  wv.src = updated.url;
+                });
+              }
+            }
+          }
+        }
+      }
+
       saveLocalStreams();
       renderSavedList();
       renderStreamGrid();
-      badgeEl.textContent = "Tersinkron";
+    }
+
+    if (badgeEl) {
+      badgeEl.textContent = "Auto-Sync";
       badgeEl.classList.add("ok");
-      statusEl.textContent = `Berhasil memuat ${streams.length} stream dari Liva.`;
-    } else {
-      badgeEl.textContent = "Terhubung";
-      badgeEl.classList.add("ok");
-      statusEl.textContent = "Terhubung, tapi belum ada stream tersimpan di server Liva.";
+    }
+    if (statusEl) {
+      statusEl.textContent =
+        mappedRemote.length > 0
+          ? `Tersinkron otomatis • ${nowTime} (${mappedRemote.length} stream)`
+          : `Terhubung • ${nowTime} (belum ada stream di web)`;
     }
   } catch (err) {
-    statusEl.textContent = `Gagal sync: ${err.message || "Periksa koneksi / akun"}`;
+    if (badgeEl) {
+      badgeEl.textContent = "Offline";
+      badgeEl.classList.remove("ok");
+    }
+    if (statusEl) {
+      statusEl.textContent = `Mode lokal (gagal sync: ${err.message || "cek koneksi"})`;
+    }
   }
 }
 
@@ -1008,16 +1063,12 @@ async function init() {
   }
 
   streams = loadLocalStreams();
-  try {
-    const savedCfg = JSON.parse(localStorage.getItem(SERVER_CFG_KEY) || "{}");
-    if (savedCfg.baseUrl) document.getElementById("livaServerUrl").value = savedCfg.baseUrl;
-    if (savedCfg.username) document.getElementById("livaUsername").value = savedCfg.username;
-  } catch {
-    // ignore
-  }
-
   renderSavedList();
   renderStreamGrid();
+
+  // Auto-sync live stream database directly from website on startup & every 20 seconds
+  void syncFromLivaServer(false);
+  setInterval(() => void syncFromLivaServer(false), 20000);
 
   // Add stream form
   document.getElementById("addStreamForm").addEventListener("submit", (e) => {
@@ -1261,7 +1312,7 @@ async function init() {
     }
   });
 
-  document.getElementById("btnSyncServer").addEventListener("click", syncFromLivaServer);
+  document.getElementById("btnSyncServer")?.addEventListener("click", () => void syncFromLivaServer(true));
 
   // Instant OTA UI Update + Reload Aplikasi wiring
   const btnCheckUpdate = document.getElementById("btnCheckUpdate");

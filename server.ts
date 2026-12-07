@@ -199,6 +199,7 @@ app.post("/api/auth/logout", (req, res) => {
 app.use("/api", (req, res, next) => {
   if (req.path === "/health") return next();
   if (req.method === "GET" && req.path === "/settings/brandResources") return next();
+  if (req.method === "GET" && req.path === "/settings/liva_live_operations_streams") return next();
   if (req.method === "GET" && req.path === "/client-brands/public-list") return next();
   if (req.method === "GET" && req.path.match(/^\/logs\/[^/]+\/proof$/)) return next();
   if (req.method === "GET" && req.path.match(/^\/logs\/[^/]+\/checkout-proof$/)) return next();

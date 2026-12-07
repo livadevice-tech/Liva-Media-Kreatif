@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Live Monitor — Liva LiveWatch</title>
-    <link rel="stylesheet" href="styles.css?v=1.0.27" />
+    <link rel="stylesheet" href="styles.css?v=1.0.28" />
   </head>
   <body>
     <div class="app-shell">
@@ -32,7 +32,7 @@
             type="button"
             title="Periksa update terbaru tanpa install ulang"
           >
-            v1.0.27
+            v1.0.28
           </button>
 
           <button
@@ -102,38 +102,18 @@
       <!-- Workspace Body: Left Sidebar + Stream Grid -->
       <div class="workspace-body">
         <aside id="sidebar" class="sidebar">
-          <!-- Sync Server Liva -->
+          <!-- Auto-Sync Database Website Liva -->
           <div class="panel-card">
             <div class="panel-heading">
-              <span>Sync Server Liva</span>
-              <span id="syncBadge" class="badge-soft-green">Lokal</span>
+              <span>Database Website Liva</span>
+              <span id="syncBadge" class="badge-soft-green">Auto-Sync</span>
             </div>
-            <div class="form-group">
-              <input
-                id="livaServerUrl"
-                type="url"
-                placeholder="https://system.livaagency.com"
-                value="https://system.livaagency.com"
-              />
-            </div>
-            <div class="form-row">
-              <input id="livaUsername" type="text" placeholder="Username" value="admin" />
-              <div class="pass-wrap">
-                <input id="livaPassword" type="password" placeholder="Password" />
-                <button
-                  id="btnTogglePass"
-                  class="pass-eye"
-                  type="button"
-                  title="Tampilkan / Sembunyikan Password"
-                >
-                  👁
-                </button>
-              </div>
-            </div>
+            <p id="syncStatusText" class="helper-text" style="margin-top: 0; margin-bottom: 8px">
+              Menghubungkan ke database live website...
+            </p>
             <button id="btnSyncServer" class="btn-primary-solid" type="button">
-              ↻ Sync Daftar Stream
+              ↻ Sync Sekarang
             </button>
-            <p id="syncStatusText" class="helper-text"></p>
           </div>
 
           <!-- Tambah Stream Baru -->
@@ -189,6 +169,6 @@
       </div>
     </div>
 
-    <script src="renderer.js?v=1.0.27"></script>
+    <script src="renderer.js?v=1.0.28"></script>
   </body>
 </html>
