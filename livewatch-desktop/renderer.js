@@ -118,25 +118,58 @@ function renderStreamGrid() {
   for (const s of activeStreams) {
     let tile = existingTiles.get(s.id);
     if (!tile) {
+      const initials = String(s.name || "LV")
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0] || "")
+        .join("")
+        .toUpperCase();
+      const platformDisplay = s.platform === "shopee" ? "Shopee" : "TikTok";
+      const platformSymbol = s.platform === "shopee" ? "S" : "♪";
+
       tile = document.createElement("div");
       tile.className = "stream-tile";
       tile.dataset.id = s.id;
+      tile.dataset.platform = s.platform;
       tile.innerHTML = `
         <div class="tile-header">
-          <div class="tile-title-wrap">
-            <span class="tile-badge ${s.platform}">${s.platform}</span>
-            <span class="tile-title" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span>
+          <div class="tile-platform-brand">
+            <span class="platform-icon-dot ${s.platform}">${platformSymbol}</span>
+            <span class="platform-label-text">${platformDisplay}</span>
           </div>
           <div class="tile-controls">
-            <button class="tile-btn unmuted" data-tile-action="fit" data-id="${s.id}" title="Fit Video Full / Mode Web Chat">Fit</button>
+            <button class="tile-btn active-green" data-tile-action="fit" data-id="${s.id}" title="Fit Video Full / Mode Web Chat">Fit</button>
             <button class="tile-btn" data-tile-action="mute" data-id="${s.id}" title="Mute / Unmute">Mute</button>
             <button class="tile-btn" data-tile-action="reload" data-id="${s.id}" title="Reload">↻</button>
             <button class="tile-btn" data-tile-action="focus" data-id="${s.id}" title="Perbesar">⤢</button>
             <button class="tile-btn" data-tile-action="hide" data-id="${s.id}" title="Tutup Layar">×</button>
           </div>
         </div>
+        <div class="tile-subheader">
+          <span class="tile-avatar">${escapeHtml(initials || "LV")}</span>
+          <span class="tile-account-name" title="${escapeHtml(s.name)} (${escapeHtml(s.handleOrId || s.url)})">${escapeHtml(s.name)}</span>
+        </div>
+        <div class="tile-stage">
+          <div class="tile-live-pill">
+            <span class="tile-live-dot"></span>
+            <span>LIVE</span>
+          </div>
+        </div>
+        <div class="tile-footer">
+          <div class="tile-footer-left">
+            <button class="player-icon-btn" data-tile-action="playpause" data-id="${s.id}" title="Pause / Play">❚❚</button>
+            <button class="player-icon-btn" data-tile-action="mute" data-id="${s.id}" title="Mute / Unmute">🔇</button>
+            <input class="volume-slider" type="range" min="0" max="100" value="0" data-tile-volume="${s.id}" title="Volume" />
+          </div>
+          <div class="tile-footer-right">
+            <span class="quality-pill">LIVE</span>
+            <button class="player-icon-btn" data-tile-action="focus" data-id="${s.id}" title="Fullscreen">⛶</button>
+          </div>
+        </div>
       `;
 
+      const stage = tile.querySelector(".tile-stage");
       const webview = document.createElement("webview");
       webview.className = "tile-webview";
       webview.setAttribute("partition", SHARED_PARTITION);
@@ -227,7 +260,7 @@ function renderStreamGrid() {
           .catch(() => {});
       });
 
-      tile.appendChild(webview);
+      stage.appendChild(webview);
       grid.appendChild(tile);
     }
 
@@ -366,20 +399,41 @@ async function init() {
     const webview = tile?.querySelector("webview");
 
     if (tileAction === "fit" && webview) {
-      const currentlyFit = btn.classList.contains("unmuted");
+      const currentlyFit = btn.classList.contains("active-green");
       const nextFit = !currentlyFit;
-      btn.classList.toggle("unmuted", nextFit);
+      btn.classList.toggle("active-green", nextFit);
       btn.textContent = nextFit ? "Fit" : "Web";
       webview
         .executeJavaScript(
           `window.__livaFitEnabled = ${nextFit ? "true" : "false"}; if (window.__applyLivaVideoFit) window.__applyLivaVideoFit();`,
         )
         .catch(() => {});
+    } else if (tileAction === "playpause" && webview) {
+      const isPaused = btn.dataset.paused === "1";
+      btn.dataset.paused = isPaused ? "0" : "1";
+      btn.textContent = isPaused ? "❚❚" : "▶";
+      webview
+        .executeJavaScript(
+          `(() => { const v = document.querySelector('video[data-liva-main-video="1"]') || document.querySelector('video'); if (v) { ${isPaused ? "v.play()" : "v.pause()"}; } })()`,
+        )
+        .catch(() => {});
     } else if (tileAction === "mute" && webview) {
       const currentlyMuted = webview.isAudioMuted();
-      webview.setAudioMuted(!currentlyMuted);
-      btn.textContent = currentlyMuted ? "Suara ON" : "Mute";
-      btn.classList.toggle("unmuted", currentlyMuted);
+      const nextMuted = !currentlyMuted;
+      webview.setAudioMuted(nextMuted);
+      const topMuteBtn = tile.querySelector('.tile-header button[data-tile-action="mute"]');
+      const footMuteBtn = tile.querySelector('.tile-footer button[data-tile-action="mute"]');
+      const slider = tile.querySelector('input[data-tile-volume]');
+      if (topMuteBtn) {
+        topMuteBtn.textContent = nextMuted ? "Mute" : "Suara ON";
+        topMuteBtn.classList.toggle("active-green", !nextMuted);
+      }
+      if (footMuteBtn) {
+        footMuteBtn.textContent = nextMuted ? "🔇" : "🔊";
+      }
+      if (slider) {
+        slider.value = nextMuted ? "0" : "80";
+      }
     } else if (tileAction === "reload" && webview) {
       webview.reload();
     } else if (tileAction === "focus") {
@@ -391,6 +445,32 @@ async function init() {
       saveLocalStreams();
       renderSavedList();
       renderStreamGrid();
+    }
+  });
+
+  // Volume slider input delegation
+  document.getElementById("streamGrid").addEventListener("input", (e) => {
+    const slider = e.target.closest("input[data-tile-volume]");
+    if (!slider) return;
+    const tile = slider.closest(".stream-tile");
+    const webview = tile?.querySelector("webview");
+    if (!webview) return;
+    const vol = Math.max(0, Math.min(100, Number(slider.value) || 0));
+    const isMuted = vol === 0;
+    webview.setAudioMuted(isMuted);
+    webview
+      .executeJavaScript(
+        `(() => { const v = document.querySelector('video[data-liva-main-video="1"]') || document.querySelector('video'); if (v) { v.muted = ${isMuted}; v.volume = ${(vol / 100).toFixed(2)}; } })()`,
+      )
+      .catch(() => {});
+    const topMuteBtn = tile.querySelector('.tile-header button[data-tile-action="mute"]');
+    const footMuteBtn = tile.querySelector('.tile-footer button[data-tile-action="mute"]');
+    if (topMuteBtn) {
+      topMuteBtn.textContent = isMuted ? "Mute" : "Suara ON";
+      topMuteBtn.classList.toggle("active-green", !isMuted);
+    }
+    if (footMuteBtn) {
+      footMuteBtn.textContent = isMuted ? "🔇" : "🔊";
     }
   });
 
@@ -407,12 +487,16 @@ async function init() {
   document.getElementById("btnMuteAll").addEventListener("click", () => {
     for (const tile of document.querySelectorAll(".stream-tile")) {
       const wv = tile.querySelector("webview");
-      const btn = tile.querySelector('button[data-tile-action="mute"]');
+      const topBtn = tile.querySelector('.tile-header button[data-tile-action="mute"]');
+      const footBtn = tile.querySelector('.tile-footer button[data-tile-action="mute"]');
+      const slider = tile.querySelector("input[data-tile-volume]");
       if (wv) wv.setAudioMuted(true);
-      if (btn) {
-        btn.textContent = "Mute";
-        btn.classList.remove("unmuted");
+      if (topBtn) {
+        topBtn.textContent = "Mute";
+        topBtn.classList.remove("active-green");
       }
+      if (footBtn) footBtn.textContent = "🔇";
+      if (slider) slider.value = "0";
     }
   });
 
@@ -441,8 +525,7 @@ async function init() {
   // Auto-reload matching webviews after closing TikTok/Shopee login window
   window.liveWatchBridge?.onAuthWindowClosed(({ platform }) => {
     for (const tile of document.querySelectorAll(".stream-tile")) {
-      const badge = tile.querySelector(".tile-badge");
-      if (badge && badge.textContent.trim().toLowerCase() === platform) {
+      if (tile.dataset.platform === platform) {
         const wv = tile.querySelector("webview");
         if (wv) wv.reload();
       }

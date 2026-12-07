@@ -44,7 +44,7 @@ function getLocalYMD(date: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
-const LIVEWATCH_LATEST_VERSION = "1.0.7";
+const LIVEWATCH_LATEST_VERSION = "1.0.8";
 
 const DEFAULT_DOWNLOAD_LINKS = {
   windowsSetup:
