@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.20";
+const UI_BUILD_VERSION = "1.0.21";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -201,8 +201,12 @@ function renderStreamGrid() {
             }
             html[data-liva-fit-pref="on"] header,
             html[data-liva-fit-pref="on"] nav,
+            html[data-liva-fit-pref="on"] aside,
             html[data-liva-fit-pref="on"] [role="banner"],
             html[data-liva-fit-pref="on"] [data-e2e="top-nav"],
+            html[data-liva-fit-pref="on"] [data-e2e="nav-left"],
+            html[data-liva-fit-pref="on"] [class*="SideNav"],
+            html[data-liva-fit-pref="on"] [class*="DivSideNav"],
             html[data-liva-fit-pref="on"] [class*="HeaderContainer"],
             html[data-liva-fit-pref="on"] [class*="DivHeader"],
             html[data-liva-fit-pref="on"] [class*="TopHeader"],
@@ -210,6 +214,8 @@ function renderStreamGrid() {
             html[data-liva-fit-pref="on"] [class*="AppHeader"],
             html[data-liva-fit-pref="on"] [class*="MobileHeader"] {
               display: none !important;
+              width: 0 !important;
+              min-width: 0 !important;
               height: 0 !important;
               min-height: 0 !important;
               max-height: 0 !important;
@@ -236,7 +242,8 @@ function renderStreamGrid() {
               opacity: 0 !important;
               pointer-events: none !important;
             }
-            html[data-liva-fit="on"] video[data-liva-main-video="1"] {
+            html[data-liva-fit="on"] video[data-liva-main-video="1"],
+            html[data-liva-fit="on"] canvas[data-liva-main-video="1"] {
               position: fixed !important;
               inset: 0 !important;
               top: 0 !important;
@@ -258,15 +265,27 @@ function renderStreamGrid() {
           )
           .catch(() => {});
 
-        // Automatically detect playing live <video> and fit it 100% edge-to-edge inside the 9:16 tile
+        // Automatically detect playing live <video> OR WASM HEVC <canvas> and fit it 100% edge-to-edge
         webview
           .executeJavaScript(
             `
             (function() {
               window.__livaFitEnabled = true;
+              function collectMedia(root, outVideos, outCanvases) {
+                try {
+                  root.querySelectorAll("video").forEach((v) => outVideos.push(v));
+                  root.querySelectorAll("canvas").forEach((c) => outCanvases.push(c));
+                  root.querySelectorAll("*").forEach((el) => {
+                    if (el.shadowRoot) collectMedia(el.shadowRoot, outVideos, outCanvases);
+                  });
+                } catch {}
+              }
               function applyLivaVideoFit() {
                 document.querySelectorAll('[data-liva-keep="1"]').forEach((el) => {
                   el.removeAttribute("data-liva-keep");
+                });
+                document.querySelectorAll('[data-liva-main-video="1"]').forEach((el) => {
+                  el.removeAttribute("data-liva-main-video");
                 });
                 if (!window.__livaFitEnabled) {
                   document.documentElement.removeAttribute("data-liva-fit-pref");
@@ -274,7 +293,10 @@ function renderStreamGrid() {
                   return;
                 }
                 document.documentElement.setAttribute("data-liva-fit-pref", "on");
-                const videos = Array.from(document.querySelectorAll("video"));
+                const videos = [];
+                const canvases = [];
+                collectMedia(document, videos, canvases);
+
                 let best = null;
                 let bestScore = 0;
                 for (const v of videos) {
@@ -290,6 +312,21 @@ function renderStreamGrid() {
                     bestScore = score;
                   }
                 }
+                // Fallback for TikTok HEVC/ByteVC1 streams rendered via WASM onto <canvas>
+                if (!best) {
+                  for (const c of canvases) {
+                    const cw = c.width || 0;
+                    const ch = c.height || 0;
+                    if (cw < 180 || ch < 180) continue;
+                    const rect = c.getBoundingClientRect();
+                    if (rect.width < 80 || rect.height < 80) continue;
+                    const score = cw * ch;
+                    if (score > bestScore) {
+                      best = c;
+                      bestScore = score;
+                    }
+                  }
+                }
                 if (!best) {
                   // Auto-click TikTok "Watch LIVE" / "Play" overlay buttons if stream is waiting for interaction
                   const btns = document.querySelectorAll('button, [role="button"]');
@@ -301,14 +338,8 @@ function renderStreamGrid() {
                     }
                   }
                 }
-                for (const v of videos) {
-                  if (v === best) {
-                    v.setAttribute("data-liva-main-video", "1");
-                  } else {
-                    v.removeAttribute("data-liva-main-video");
-                  }
-                }
                 if (best) {
+                  best.setAttribute("data-liva-main-video", "1");
                   let p = best.parentElement;
                   while (p && p !== document.documentElement) {
                     p.setAttribute("data-liva-keep", "1");
@@ -461,11 +492,16 @@ function renderStreamGrid() {
                   }
                 } catch {}
 
-                // 4) Video dimensions + fallback currentTime
-                const v = document.querySelector('video[data-liva-main-video="1"]') || document.querySelector('video');
-                const videoSec = v && Number.isFinite(v.currentTime) && v.currentTime > 1 ? Math.floor(v.currentTime) : 0;
-                const vw = v && v.videoWidth ? v.videoWidth : 0;
-                const vh = v && v.videoHeight ? v.videoHeight : 0;
+                // 4) Video OR Canvas dimensions + fallback currentTime
+                const media =
+                  document.querySelector('[data-liva-main-video="1"]') ||
+                  document.querySelector('video');
+                const videoSec =
+                  media && media.tagName === "VIDEO" && Number.isFinite(media.currentTime) && media.currentTime > 1
+                    ? Math.floor(media.currentTime)
+                    : 0;
+                const vw = media ? (media.videoWidth || media.width || 0) : 0;
+                const vh = media ? (media.videoHeight || media.height || 0) : 0;
 
                 return { viewers, durationText, startEpochSec, videoSec, vw, vh };
               })()`,
