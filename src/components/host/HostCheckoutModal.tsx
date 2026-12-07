@@ -18,6 +18,7 @@ import {
   getCheckoutFieldsForPlatform,
   validateCheckoutSubmission,
 } from "../../shared/utils/checkoutConfig";
+import { DurationHmPicker } from "../ui/DurationHmPicker";
 
 interface HostCheckoutModalProps {
   isOpen: boolean;
@@ -495,6 +496,23 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
                         className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:border-indigo-500 focus:outline-none text-sm font-black font-mono text-slate-900"
                       />
                     </div>
+                  </div>
+                );
+              }
+
+              if (field.key === "liveDuration") {
+                return (
+                  <div key={field.id} className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      {field.label} (Jam : Menit)
+                      {field.required && <span className="text-rose-500 ml-1">*</span>}
+                    </label>
+                    <DurationHmPicker
+                      value={values[field.key] || ""}
+                      onChange={(nextVal) =>
+                        setValues((prev) => ({ ...prev, [field.key]: nextVal }))
+                      }
+                    />
                   </div>
                 );
               }

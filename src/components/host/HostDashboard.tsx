@@ -29,6 +29,7 @@ import { formatIDR } from '../../shared/utils/currency';
 import HostSlipGajiModal from './HostSlipGajiModal';
 import HostRequestModal from './HostRequestModal';
 import { HostCheckoutModal } from './HostCheckoutModal';
+import { formatDecimalHoursToHm } from '../ui/DurationHmPicker';
 import {
   DEFAULT_CHECKOUT_FORM_CONFIG,
   type CheckoutFormConfig,
@@ -2111,7 +2112,7 @@ export default function HostDashboard({
                       </p>
                       <p className="text-[11px] font-semibold text-emerald-700">
                         IN {String(log.checkInTime || '-').slice(0, 5)} • OUT {String(log.checkOutTime || '-').slice(0, 5)}
-                        {log.liveDuration ? ` • ${log.liveDuration} jam` : ''}
+                        {log.liveDuration ? ` • ${formatDecimalHoursToHm(log.liveDuration)}` : ''}
                         {log.checkoutData?.gmv ? ` • GMV ${formatIDR(Number(log.checkoutData.gmv))}` : ''}
                       </p>
                     </div>

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { X, Clock, CheckCircle2, Camera, ExternalLink, Pencil, Trash2, Loader2 } from "lucide-react";
 import type { AttendanceLog } from "../../types";
 import type { CheckoutFieldConfig, CheckoutFormConfig } from "../../shared/utils/checkoutConfig";
+import { formatDecimalHoursToHm } from "../ui/DurationHmPicker";
 
 interface CheckoutDetailModalProps {
   log: AttendanceLog | null;
@@ -173,6 +174,8 @@ export const CheckoutDetailModal: React.FC<CheckoutDetailModalProps> = ({
                   if (meta?.type === "currency" || key === "gmv") {
                     const num = Number(rawVal);
                     display = Number.isNaN(num) ? display : `Rp ${num.toLocaleString("id-ID")}`;
+                  } else if (key === "liveDuration") {
+                    display = formatDecimalHoursToHm(rawVal as string | number);
                   } else if (meta?.unit) {
                     display = `${display} ${meta.unit}`;
                   }

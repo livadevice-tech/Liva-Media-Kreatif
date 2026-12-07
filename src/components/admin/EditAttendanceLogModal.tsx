@@ -6,6 +6,7 @@ import {
   type CheckoutFormConfig,
   getCheckoutFieldsForPlatform,
 } from "../../shared/utils/checkoutConfig";
+import { DurationHmPicker } from "../ui/DurationHmPicker";
 
 interface EditAttendanceLogModalProps {
   log: AttendanceLog | null;
@@ -391,12 +392,29 @@ export const EditAttendanceLogModal: React.FC<EditAttendanceLogModalProps> = ({
                 {editableCheckoutFields.map((field) => (
                   <div
                     key={field.id}
-                    className={field.type === "textarea" ? "sm:col-span-2" : ""}
+                    className={
+                      field.type === "textarea" || field.key === "liveDuration"
+                        ? "sm:col-span-2"
+                        : ""
+                    }
                   >
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      {field.label} {field.unit ? `(${field.unit})` : ""}
+                      {field.label}{" "}
+                      {field.key === "liveDuration"
+                        ? "(Jam : Menit)"
+                        : field.unit
+                          ? `(${field.unit})`
+                          : ""}
                     </label>
-                    {field.type === "textarea" ? (
+                    {field.key === "liveDuration" ? (
+                      <DurationHmPicker
+                        compact
+                        value={checkoutValues[field.key] || ""}
+                        onChange={(nextVal) =>
+                          setCheckoutValues((prev) => ({ ...prev, [field.key]: nextVal }))
+                        }
+                      />
+                    ) : field.type === "textarea" ? (
                       <textarea
                         rows={2}
                         value={checkoutValues[field.key] || ""}
