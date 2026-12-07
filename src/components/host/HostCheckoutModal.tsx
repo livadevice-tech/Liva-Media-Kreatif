@@ -103,28 +103,71 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
 
   if (!isOpen || !log) return null;
 
-  const compressImageFile = (file: File): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error("File gambar tidak valid."));
-        img.onload = () => {
-          const maxW = 1200;
+  const compressImageFile = async (file: File): Promise<string> => {
+    const isHeic =
+      /\.(heic|heif)$/i.test(file.name || "") ||
+      /heic|heif/i.test(file.type || "");
+    const maxW = 1200;
+
+    // 1) Fast path: createImageBitmap (low memory, native EXIF handling on modern Android/iOS/Desktop)
+    if (typeof createImageBitmap === "function") {
+      try {
+        const bitmap = await createImageBitmap(file);
+        try {
+          const scale = bitmap.width > maxW ? maxW / bitmap.width : 1;
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw new Error("Gagal memproses gambar.");
+          ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL("image/jpeg", 0.8);
+        } finally {
+          bitmap.close?.();
+        }
+      } catch {
+        // Fall through to objectURL Image loader
+      }
+    }
+
+    // 2) Fallback: URL.createObjectURL (avoids giant base64 data URL memory limits on Android Chrome)
+    return new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      const cleanup = () => URL.revokeObjectURL(objectUrl);
+      img.onerror = () => {
+        cleanup();
+        reject(
+          new Error(
+            isHeic
+              ? "Format foto HEIC/HEIF tidak didukung browser. Silakan screenshot fotonya atau ubah format kamera HP ke JPG."
+              : "File gambar tidak dapat dibaca. Coba pilih foto JPG/PNG atau screenshot fotonya terlebih dahulu.",
+          ),
+        );
+      };
+      img.onload = () => {
+        try {
           const scale = img.width > maxW ? maxW / img.width : 1;
           const canvas = document.createElement("canvas");
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
           const ctx = canvas.getContext("2d");
-          if (!ctx) return reject(new Error("Gagal memproses gambar."));
+          if (!ctx) {
+            cleanup();
+            return reject(new Error("Gagal memproses gambar."));
+          }
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL("image/jpeg", 0.8));
-        };
-        img.src = String(reader.result || "");
+          const result = canvas.toDataURL("image/jpeg", 0.8);
+          cleanup();
+          resolve(result);
+        } catch {
+          cleanup();
+          reject(new Error("Gagal mengompresi gambar."));
+        }
       };
-      reader.readAsDataURL(file);
+      img.src = objectUrl;
     });
+  };
 
   const handlePhotoSelect = async (fieldKey: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
@@ -143,12 +186,15 @@ export const HostCheckoutModal: React.FC<HostCheckoutModalProps> = ({
     const acceptedFiles = files.slice(0, remainingSlots);
     const compressed: string[] = [];
     for (const file of acceptedFiles) {
-      if (!file.type.startsWith("image/")) {
-        setErrorMsg("Harap pilih file gambar (PNG, JPG, WEBP).");
+      const looksLikeImage =
+        (file.type && file.type.startsWith("image/")) ||
+        /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name || "");
+      if (!looksLikeImage) {
+        setErrorMsg("Harap pilih file gambar (JPG, PNG, WEBP).");
         continue;
       }
-      if (file.size > 10 * 1024 * 1024) {
-        setErrorMsg("Ukuran per foto maksimal 10MB.");
+      if (file.size > 15 * 1024 * 1024) {
+        setErrorMsg("Ukuran per foto maksimal 15MB.");
         continue;
       }
       try {
