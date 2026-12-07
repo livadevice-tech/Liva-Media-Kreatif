@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.17";
+const UI_BUILD_VERSION = "1.0.18";
 const DESKTOP_CHROME_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
@@ -10,6 +10,7 @@ let streams = [];
 let desktopUserAgent = "";
 let mobileUserAgent = "";
 let focusedStreamId = null;
+let activePlatformFilter = "all";
 
 function detectPlatform(rawInput, selected) {
   if (selected === "tiktok" || selected === "shopee") return selected;
@@ -54,7 +55,7 @@ function saveLocalStreams() {
 function renderSavedList() {
   const container = document.getElementById("savedStreamsList");
   const countBadge = document.getElementById("savedCount");
-  countBadge.textContent = String(streams.length);
+  if (countBadge) countBadge.textContent = String(streams.length);
   container.innerHTML = "";
 
   if (streams.length === 0) {
@@ -64,19 +65,18 @@ function renderSavedList() {
   }
 
   for (const s of streams) {
+    const platformSymbol = s.platform === "shopee" ? "S" : "♪";
     const el = document.createElement("div");
     el.className = `saved-item ${s.isActive ? "" : "inactive"}`;
     el.innerHTML = `
-      <div class="saved-meta">
-        <div class="saved-name">
-          <span class="dot ${s.platform}"></span>
-          <span>${escapeHtml(s.name)}</span>
-        </div>
-        <div class="saved-url">${escapeHtml(s.handleOrId || s.url)}</div>
+      <div class="saved-meta" title="${escapeHtml(s.name)} (${escapeHtml(s.handleOrId || s.url)})">
+        <span class="saved-platform-badge ${s.platform}">${platformSymbol}</span>
+        <span class="saved-dot ${s.isActive ? "on" : ""}"></span>
+        <span class="saved-name">${escapeHtml(s.name)}</span>
       </div>
       <div class="saved-actions">
         <button class="mini-btn" data-action="toggle" data-id="${s.id}" title="Tampilkan / Sembunyikan">
-          ${s.isActive ? "Aktif" : "Off"}
+          ${s.isActive ? "On" : "Off"}
         </button>
         <button class="mini-btn del" data-action="delete" data-id="${s.id}" title="Hapus">×</button>
       </div>
@@ -87,49 +87,49 @@ function renderSavedList() {
 
 function renderStreamGrid() {
   const grid = document.getElementById("streamGrid");
-  const activeBadge = document.getElementById("activeWallBadge");
-  const activeStreams = streams.filter((s) => s.isActive);
-  activeBadge.textContent = `${activeStreams.length} Layar Aktif`;
+  const emptyState = document.getElementById("emptyState");
+  const activeWallText = document.getElementById("activeWallText");
+  const countAllEl = document.getElementById("countAll");
+  const countTiktokEl = document.getElementById("countTiktok");
+  const countShopeeEl = document.getElementById("countShopee");
 
-  // Preserve existing webviews so toggling one stream doesn't reload all other streams
+  const allActiveStreams = streams.filter((s) => s.isActive);
+  const tiktokActiveCount = allActiveStreams.filter((s) => s.platform === "tiktok").length;
+  const shopeeActiveCount = allActiveStreams.filter((s) => s.platform === "shopee").length;
+
+  if (activeWallText) activeWallText.textContent = `${allActiveStreams.length} Layar Aktif`;
+  if (countAllEl) countAllEl.textContent = String(allActiveStreams.length);
+  if (countTiktokEl) countTiktokEl.textContent = String(tiktokActiveCount);
+  if (countShopeeEl) countShopeeEl.textContent = String(shopeeActiveCount);
+
+  const visibleStreams =
+    activePlatformFilter === "all"
+      ? allActiveStreams
+      : allActiveStreams.filter((s) => s.platform === activePlatformFilter);
+
+  // Preserve existing webviews so toggling/filtering doesn't reload running streams
   const existingTiles = new Map();
   for (const tile of Array.from(grid.querySelectorAll(".stream-tile"))) {
     existingTiles.set(tile.dataset.id, tile);
   }
 
-  const activeIds = new Set(activeStreams.map((s) => s.id));
+  const allActiveIds = new Set(allActiveStreams.map((s) => s.id));
   for (const [id, tile] of existingTiles.entries()) {
-    if (!activeIds.has(id)) tile.remove();
+    if (!allActiveIds.has(id)) tile.remove();
   }
 
-  const emptyEl = grid.querySelector(".empty-wall");
-  if (activeStreams.length === 0) {
-    if (!emptyEl) {
-      grid.innerHTML = `
-        <div class="empty-wall">
-          <h3>Layar Monitoring Masih Kosong</h3>
-          <p>
-            Tambahkan akun <strong>TikTok Live</strong> (@username) atau <strong>Shopee Live</strong> di sidebar kiri,
-            atau klik <strong>Sync Daftar Stream dari Liva</strong> untuk memuat seluruh akun brand dari server Liva.
-          </p>
-        </div>
-      `;
-    }
-    return;
+  if (visibleStreams.length === 0) {
+    grid.style.display = "none";
+    if (emptyState) emptyState.style.display = "flex";
+  } else {
+    grid.style.display = "grid";
+    if (emptyState) emptyState.style.display = "none";
   }
-  if (emptyEl) emptyEl.remove();
 
-  for (const s of activeStreams) {
+  const visibleIds = new Set(visibleStreams.map((s) => s.id));
+  for (const s of allActiveStreams) {
     let tile = existingTiles.get(s.id);
     if (!tile) {
-      const initials = String(s.name || "LV")
-        .trim()
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((w) => w[0] || "")
-        .join("")
-        .toUpperCase();
-      const platformDisplay = s.platform === "shopee" ? "Shopee" : "TikTok";
       const platformSymbol = s.platform === "shopee" ? "S" : "♪";
 
       tile = document.createElement("div");
@@ -138,31 +138,29 @@ function renderStreamGrid() {
       tile.dataset.platform = s.platform;
       tile.innerHTML = `
         <div class="tile-header">
-          <div class="tile-platform-brand">
+          <div class="tile-brand" title="${escapeHtml(s.name)} (${escapeHtml(s.handleOrId || s.url)})">
             <span class="platform-icon-dot ${s.platform}">${platformSymbol}</span>
-            <span class="platform-label-text">${platformDisplay}</span>
+            <span class="tile-account-name">${escapeHtml(s.name)}</span>
           </div>
           <div class="tile-controls">
-            <button class="tile-btn active-green" data-tile-action="fit" data-id="${s.id}" title="Fit Video Full / Mode Web Chat">Fit</button>
-            <button class="tile-btn" data-tile-action="mute" data-id="${s.id}" title="Mute / Unmute">Mute</button>
-            <button class="tile-btn" data-tile-action="reload" data-id="${s.id}" title="Reload">↻</button>
-            <button class="tile-btn" data-tile-action="focus" data-id="${s.id}" title="Perbesar">⤢</button>
-            <button class="tile-btn" data-tile-action="hide" data-id="${s.id}" title="Tutup Layar">×</button>
+            <button class="tile-fit-btn active-green" data-tile-action="fit" data-id="${s.id}" title="Fit Video Full / Mode Web Chat">Fit</button>
+            <button class="tile-more-btn" data-tile-action="more" data-id="${s.id}" title="Opsi Lainnya">⋯</button>
+            <div class="tile-more-menu" data-tile-menu="${s.id}">
+              <button class="tile-menu-item" type="button" data-tile-action="reload" data-id="${s.id}">↻ Reload Layar</button>
+              <button class="tile-menu-item" type="button" data-tile-action="focus" data-id="${s.id}">⤢ Perbesar Layar</button>
+              <button class="tile-menu-item danger" type="button" data-tile-action="hide" data-id="${s.id}">✕ Tutup Layar</button>
+            </div>
           </div>
-        </div>
-        <div class="tile-subheader">
-          <span class="tile-avatar">${escapeHtml(initials || "LV")}</span>
-          <span class="tile-account-name" title="${escapeHtml(s.name)} (${escapeHtml(s.handleOrId || s.url)})">${escapeHtml(s.name)}</span>
-          <span class="tile-viewers-pill" data-tile-viewers="${s.id}" title="Jumlah Penonton Live">👁 --</span>
         </div>
         <div class="tile-stage">
           <div class="tile-live-overlay">
             <span class="tile-duration-pill" data-tile-duration="${s.id}" title="Durasi Live">00:00:00</span>
             <div class="tile-live-pill">
-              <span class="tile-live-dot"></span>
+              <span>▶</span>
               <span>LIVE</span>
             </div>
           </div>
+          <span class="tile-viewers-overlay" data-tile-viewers="${s.id}" style="display:none" title="Penonton Aktif">👁 --</span>
         </div>
         <div class="tile-footer">
           <div class="tile-footer-left">
@@ -170,10 +168,7 @@ function renderStreamGrid() {
             <button class="player-icon-btn" data-tile-action="mute" data-id="${s.id}" title="Mute / Unmute">🔇</button>
             <input class="volume-slider" type="range" min="0" max="100" value="0" data-tile-volume="${s.id}" title="Volume" />
           </div>
-          <div class="tile-footer-right">
-            <span class="quality-pill">LIVE</span>
-            <button class="player-icon-btn" data-tile-action="focus" data-id="${s.id}" title="Fullscreen">⛶</button>
-          </div>
+          <button class="player-icon-btn" data-tile-action="focus" data-id="${s.id}" title="Fullscreen">⛶</button>
         </div>
       `;
 
@@ -185,7 +180,7 @@ function renderStreamGrid() {
       // Use Desktop Chrome User-Agent so TikTok/Shopee use the stable desktop multi-tab FLV/MSE player
       // (Fit mode CSS automatically hides desktop sidebars/headers and shows only the pure 9:16 live video)
       webview.setAttribute("useragent", desktopUserAgent || DESKTOP_CHROME_UA);
-      const staggerMs = activeStreams.indexOf(s) * 450;
+      const staggerMs = allActiveStreams.indexOf(s) * 450;
       if (staggerMs === 0) {
         webview.src = s.url;
       } else {
@@ -521,6 +516,7 @@ function renderStreamGrid() {
               }
               if (viewersEl && info.viewers) {
                 viewersEl.textContent = `👁 ${formatViewerCount(info.viewers)}`;
+                viewersEl.style.display = "inline-flex";
               }
               if (info.durationText) {
                 const parts = info.durationText.split(":").map(Number);
@@ -590,6 +586,7 @@ function renderStreamGrid() {
       grid.appendChild(tile);
     }
 
+    tile.style.display = visibleIds.has(s.id) ? "flex" : "none";
     tile.classList.toggle("focused", focusedStreamId === s.id);
   }
 }
@@ -724,6 +721,21 @@ async function init() {
     const tile = btn.closest(".stream-tile");
     const webview = tile?.querySelector("webview");
 
+    if (tileAction === "more") {
+      e.stopPropagation();
+      const menu = tile?.querySelector(`[data-tile-menu="${id}"]`);
+      for (const m of document.querySelectorAll(".tile-more-menu.open")) {
+        if (m !== menu) m.classList.remove("open");
+      }
+      menu?.classList.toggle("open");
+      return;
+    }
+
+    // Close any open popover menu on action click
+    for (const m of document.querySelectorAll(".tile-more-menu.open")) {
+      m.classList.remove("open");
+    }
+
     if (tileAction === "fit" && webview) {
       const currentlyFit = btn.classList.contains("active-green");
       const nextFit = !currentlyFit;
@@ -798,6 +810,33 @@ async function init() {
     if (footMuteBtn) {
       footMuteBtn.textContent = isMuted ? "🔇" : "🔊";
     }
+  });
+
+  // Close card more-menus when clicking outside
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".tile-controls")) {
+      for (const m of document.querySelectorAll(".tile-more-menu.open")) {
+        m.classList.remove("open");
+      }
+    }
+  });
+
+  // Platform filter tabs (Semua / TikTok / Shopee)
+  document.getElementById("platformTabs")?.addEventListener("click", (e) => {
+    const tab = e.target.closest("button[data-filter]");
+    if (!tab) return;
+    activePlatformFilter = tab.dataset.filter || "all";
+    for (const b of document.querySelectorAll("#platformTabs .tab-btn")) {
+      b.classList.toggle("active", b === tab);
+    }
+    renderStreamGrid();
+  });
+
+  // Password visibility toggle
+  document.getElementById("btnTogglePass")?.addEventListener("click", () => {
+    const passEl = document.getElementById("livaPassword");
+    if (!passEl) return;
+    passEl.type = passEl.type === "password" ? "text" : "password";
   });
 
   // Topbar controls
@@ -886,7 +925,7 @@ async function init() {
   }
 
   if (btnCheckUpdate) {
-    btnCheckUpdate.textContent = `v${UI_BUILD_VERSION} • Cek Update`;
+    btnCheckUpdate.textContent = `v${UI_BUILD_VERSION}`;
   }
 
   btnReloadApp?.addEventListener("click", () => {
