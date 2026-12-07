@@ -848,6 +848,7 @@ select:focus {
   display: flex;
   border: none;
   background: transparent;
+  transform: translateZ(0);
 }
 
 .tile-live-overlay {
@@ -862,8 +863,7 @@ select:focus {
 }
 
 .tile-duration-pill {
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(6px);
+  background: rgba(15, 23, 42, 0.82);
   color: #ffffff;
   font-size: 10px;
   font-weight: 800;
@@ -893,8 +893,7 @@ select:focus {
   left: 8px;
   z-index: 10;
   pointer-events: none;
-  background: rgba(15, 23, 42, 0.7);
-  backdrop-filter: blur(6px);
+  background: rgba(15, 23, 42, 0.8);
   color: #ffffff;
   font-size: 10px;
   font-weight: 700;
@@ -910,8 +909,7 @@ select:focus {
   bottom: 8px;
   z-index: 10;
   pointer-events: none;
-  background: rgba(15, 23, 42, 0.76);
-  backdrop-filter: blur(6px);
+  background: rgba(15, 23, 42, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: #f8fafc;
   font-size: 10.5px;
@@ -923,7 +921,7 @@ select:focus {
   -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
 .tile-comment-user {

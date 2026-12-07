@@ -2,7 +2,7 @@ const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const LIVE_STATUS_KEY = "liva_livewatch_live_status_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.36";
+const UI_BUILD_VERSION = "1.0.37";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 const REMOTE_STREAMS_API_URL = "https://system.livaagency.com/api/settings/liva_live_operations_streams";
 const REMOTE_LOGIN_API_URL = "https://system.livaagency.com/api/auth/login";
@@ -578,6 +578,7 @@ function renderStreamGrid() {
             (function() {
               window.__livaFitEnabled = true;
               window.__livaUserPaused = false;
+              window.__livaTabHidden = false;
               let lastTaggedMedia = null;
               let lastVideoTime = -1;
               let stallTicks = 0;
@@ -618,7 +619,7 @@ function renderStreamGrid() {
                   document.documentElement.getAttribute("data-liva-fit") === "on"
                 ) {
                   if (lastTaggedMedia.tagName === "VIDEO" && lastTaggedMedia.videoWidth > 0) {
-                    if (!window.__livaUserPaused && lastTaggedMedia.paused) {
+                    if (!window.__livaUserPaused && !window.__livaTabHidden && lastTaggedMedia.paused) {
                       lastTaggedMedia.muted = true;
                       lastTaggedMedia.play().catch(() => {});
                     }
@@ -721,7 +722,7 @@ function renderStreamGrid() {
 
               // Live-edge freeze watchdog: detects MSE buffer stalls (common on Shopee Live) and jumps to live edge
               function checkLiveFreeze() {
-                if (window.__livaUserPaused) {
+                if (window.__livaUserPaused || window.__livaTabHidden) {
                   stallTicks = 0;
                   return;
                 }
@@ -781,10 +782,10 @@ function renderStreamGrid() {
               }
 
               if (!window.__livaFitTimer) {
-                window.__livaFitTimer = setInterval(applyLivaVideoFit, 1500);
+                window.__livaFitTimer = setInterval(applyLivaVideoFit, 2500);
               }
               if (!window.__livaFreezeTimer) {
-                window.__livaFreezeTimer = setInterval(checkLiveFreeze, 3000);
+                window.__livaFreezeTimer = setInterval(checkLiveFreeze, 4000);
               }
             })();
           `,
@@ -842,27 +843,25 @@ function renderStreamGrid() {
         };
 
         const pollLiveTelemetry = () => {
-          if (!webview.isConnected) return;
+          if (!webview.isConnected || tile.style.display === "none") return;
           webview
             .executeJavaScript(
               `(() => {
+                if (window.__livaTabHidden) return null;
                 let viewers = "";
                 let durationText = "";
                 let startEpochSec = 0;
 
-                // 1) Try TikTok / Shopee viewer count selectors (prefer explicit DOM counter first)
+                // 1) Fast targeted viewer count selectors (zero full-DOM scan)
                 const viewerSelectors = [
                   '[data-e2e="live-people-count"]',
                   '[data-e2e="live-room-viewer-count"]',
                   '[data-e2e="user-count"]',
-                  '[data-e2e*="people-count"]',
-                  '[data-e2e*="viewer-count"]',
                   '[class*="PeopleCount"]',
                   '[class*="ViewerCount"]',
                   '[class*="AudienceCount"]',
                   '[class*="viewer-count"]',
-                  '[class*="watch-count"]',
-                  '[class*="viewCount"]'
+                  '[class*="watch-count"]'
                 ];
                 for (const sel of viewerSelectors) {
                   const el = document.querySelector(sel);
@@ -873,58 +872,35 @@ function renderStreamGrid() {
                   }
                 }
 
-                // 2) Scan compact leaf elements for HH:MM:SS timer & viewer count next to user/eye icon
-                const nodes = document.querySelectorAll("span, div, p");
-                for (let i = 0; i < nodes.length; i++) {
-                  const el = nodes[i];
-                  if (el.children.length > 0) continue;
-                  const txt = (el.textContent || "").trim();
-                  if (!txt || txt.length > 24) continue;
-                  if (!durationText && /^\\d{1,2}:\\d{2}:\\d{2}$/.test(txt)) {
-                    durationText = txt;
-                  }
-                  if (!viewers && /^\\d[\\d.,]*\\s*[kKmM]?$/.test(txt)) {
-                    const parent = el.parentElement;
-                    if (parent && parent.querySelector("svg")) {
-                      const cls = ((parent.className || "") + " " + (el.className || "")).toLowerCase();
-                      if (cls.includes("people") || cls.includes("viewer") || cls.includes("audience") || cls.includes("watch")) {
-                        viewers = txt;
-                      }
-                    }
-                  }
-                  if (viewers && durationText) break;
-                }
-
-                // 3) Inspect TikTok hydration JSON if present (specifically LiveRoom.liveRoomUserInfo.liveRoom)
-                try {
-                  const scriptIds = ["SIGI_STATE", "__UNIVERSAL_DATA_FOR_REHYDRATION__"];
-                  for (const id of scriptIds) {
-                    const sc = document.getElementById(id);
-                    if (!sc || !sc.textContent) continue;
-                    const raw = sc.textContent;
-                    if (!viewers) {
-                      const parsed = JSON.parse(raw);
-                      const lr =
-                        parsed?.LiveRoom?.liveRoomUserInfo?.liveRoom ||
-                        parsed?.__DEFAULT_SCOPE__?.["webapp.live-detail"]?.liveRoom?.liveRoomUserInfo?.liveRoom ||
-                        null;
-                      const cnt =
-                        lr?.liveRoomStats?.userCount ??
-                        lr?.userCount ??
-                        lr?.user_count ??
-                        null;
-                      if (cnt != null && Number(cnt) > 0) {
-                        viewers = String(cnt);
-                      }
-                    }
-                    if (!startEpochSec) {
+                // 2) Parse TikTok hydration JSON ONCE per page load and cache it (avoids repeated JSON.parse stutter)
+                if (!window.__livaCachedMeta) {
+                  window.__livaCachedMeta = { viewers: "", startEpochSec: 0 };
+                  try {
+                    const scriptIds = ["SIGI_STATE", "__UNIVERSAL_DATA_FOR_REHYDRATION__"];
+                    for (const id of scriptIds) {
+                      const sc = document.getElementById(id);
+                      if (!sc || !sc.textContent) continue;
+                      const raw = sc.textContent;
+                      try {
+                        const parsed = JSON.parse(raw);
+                        const lr =
+                          parsed?.LiveRoom?.liveRoomUserInfo?.liveRoom ||
+                          parsed?.__DEFAULT_SCOPE__?.["webapp.live-detail"]?.liveRoom?.liveRoomUserInfo?.liveRoom ||
+                          null;
+                        const cnt = lr?.liveRoomStats?.userCount ?? lr?.userCount ?? lr?.user_count ?? null;
+                        if (cnt != null && Number(cnt) > 0) {
+                          window.__livaCachedMeta.viewers = String(cnt);
+                        }
+                      } catch {}
                       const mStart = raw.match(/"(?:create_time|createTime|startTime|liveStartTime)"\\s*:\\s*(\\d{10})/);
-                      if (mStart) startEpochSec = Number(mStart[1]);
+                      if (mStart) window.__livaCachedMeta.startEpochSec = Number(mStart[1]);
                     }
-                  }
-                } catch {}
+                  } catch {}
+                }
+                if (!viewers && window.__livaCachedMeta.viewers) viewers = window.__livaCachedMeta.viewers;
+                if (window.__livaCachedMeta.startEpochSec) startEpochSec = window.__livaCachedMeta.startEpochSec;
 
-                // 4) Extract 1 latest live chat comment (TikTok & Shopee)
+                // 3) Extract 1 latest live chat comment (targeted selectors only)
                 let latestCommentUser = "";
                 let latestCommentText = "";
                 try {
@@ -945,7 +921,7 @@ function renderStreamGrid() {
                       break;
                     }
                   }
-                  for (let i = msgNodes.length - 1; i >= Math.max(0, msgNodes.length - 8); i--) {
+                  for (let i = msgNodes.length - 1; i >= Math.max(0, msgNodes.length - 5); i--) {
                     const node = msgNodes[i];
                     const userNode =
                       node.querySelector('[data-e2e="message-owner-name"]') ||
@@ -967,7 +943,7 @@ function renderStreamGrid() {
                   }
                 } catch {}
 
-                // 5) Video OR Canvas dimensions + fallback currentTime
+                // 4) Video OR Canvas dimensions + fallback currentTime
                 const media =
                   document.querySelector('[data-liva-main-video="1"]') ||
                   document.querySelector('video');
@@ -981,50 +957,51 @@ function renderStreamGrid() {
                 const needsSoftReload = Boolean(window.__livaNeedsSoftReload);
                 if (needsSoftReload) window.__livaNeedsSoftReload = false;
 
-                // 6) Detect live / paused / offline status cleanly from DOM + media state
+                // 5) Lightweight state check using textContent (NO synchronous layout reflow!)
                 let streamState = "loading";
                 const hasPlayingMedia =
                   (media && media.tagName === "VIDEO" && media.videoWidth > 0 && media.readyState >= 2) ||
                   (media && media.tagName === "CANVAS" && media.width >= 180);
 
-                const bodyTextLower = (document.body?.innerText || "").toLowerCase().slice(0, 4000);
-                const isPausedText =
-                  bodyTextLower.includes("live is paused") ||
-                  bodyTextLower.includes("live sedang dijeda") ||
-                  bodyTextLower.includes("sedang dijeda") ||
-                  bodyTextLower.includes("siaran dijeda") ||
-                  bodyTextLower.includes("live dijeda") ||
-                  bodyTextLower.includes("host paused") ||
-                  bodyTextLower.includes("temporarily paused") ||
-                  bodyTextLower.includes("akan segera kembali") ||
-                  bodyTextLower.includes("be right back");
-
-                const isOfflineText =
-                  bodyTextLower.includes("live streaming berakhir") ||
-                  bodyTextLower.includes("streaming berakhir") ||
-                  bodyTextLower.includes("livestream ended") ||
-                  bodyTextLower.includes("live ended") ||
-                  bodyTextLower.includes("halaman tidak tersedia") ||
-                  bodyTextLower.includes("live has ended") ||
-                  bodyTextLower.includes("live telah berakhir") ||
-                  bodyTextLower.includes("siaran langsung berakhir") ||
-                  bodyTextLower.includes("siaran telah berakhir") ||
-                  bodyTextLower.includes("siaran berakhir") ||
-                  bodyTextLower.includes("live berakhir") ||
-                  bodyTextLower.includes("live selesai") ||
-                  bodyTextLower.includes("stream has ended") ||
-                  bodyTextLower.includes("tidak sedang live") ||
-                  bodyTextLower.includes("isn't live") ||
-                  bodyTextLower.includes("not live right now") ||
-                  bodyTextLower.includes("live yang direkomendasikan") ||
-                  bodyTextLower.includes("recommended live");
-
-                if (window.__livaUserPaused || isPausedText) {
+                if (window.__livaUserPaused) {
                   streamState = "paused";
-                } else if (isOfflineText && !hasPlayingMedia) {
-                  streamState = "offline";
                 } else if (hasPlayingMedia) {
                   streamState = "live";
+                } else {
+                  const bodyTextLower = (document.body?.textContent || "").toLowerCase().slice(0, 3500);
+                  const isPausedText =
+                    bodyTextLower.includes("live is paused") ||
+                    bodyTextLower.includes("live sedang dijeda") ||
+                    bodyTextLower.includes("sedang dijeda") ||
+                    bodyTextLower.includes("siaran dijeda") ||
+                    bodyTextLower.includes("live dijeda") ||
+                    bodyTextLower.includes("host paused") ||
+                    bodyTextLower.includes("temporarily paused") ||
+                    bodyTextLower.includes("akan segera kembali") ||
+                    bodyTextLower.includes("be right back");
+
+                  const isOfflineText =
+                    bodyTextLower.includes("live streaming berakhir") ||
+                    bodyTextLower.includes("streaming berakhir") ||
+                    bodyTextLower.includes("livestream ended") ||
+                    bodyTextLower.includes("live ended") ||
+                    bodyTextLower.includes("halaman tidak tersedia") ||
+                    bodyTextLower.includes("live has ended") ||
+                    bodyTextLower.includes("live telah berakhir") ||
+                    bodyTextLower.includes("siaran langsung berakhir") ||
+                    bodyTextLower.includes("siaran telah berakhir") ||
+                    bodyTextLower.includes("siaran berakhir") ||
+                    bodyTextLower.includes("live berakhir") ||
+                    bodyTextLower.includes("live selesai") ||
+                    bodyTextLower.includes("stream has ended") ||
+                    bodyTextLower.includes("tidak sedang live") ||
+                    bodyTextLower.includes("isn't live") ||
+                    bodyTextLower.includes("not live right now") ||
+                    bodyTextLower.includes("live yang direkomendasikan") ||
+                    bodyTextLower.includes("recommended live");
+
+                  if (isPausedText) streamState = "paused";
+                  else if (isOfflineText) streamState = "offline";
                 }
 
                 return {
@@ -1111,7 +1088,7 @@ function renderStreamGrid() {
             return;
           }
           pollLiveTelemetry();
-        }, 3000);
+        }, 6000);
 
         const durationTickInterval = setInterval(() => {
           if (!webview.isConnected) {
@@ -1175,8 +1152,41 @@ function renderStreamGrid() {
       }
     }
 
-    tile.style.display = visibleIds.has(s.id) ? "flex" : "none";
+    const shouldShow = visibleIds.has(s.id);
+    const wasHidden = tile.style.display === "none";
+    tile.style.display = shouldShow ? "flex" : "none";
     tile.classList.toggle("focused", focusedStreamId === s.id);
+
+    // Pause hidden-tab streams to free CPU/GPU/bandwidth, and resume at live-edge when shown again
+    const tileWebview = tile.querySelector("webview.tile-webview");
+    if (tileWebview && tileWebview.isConnected) {
+      if (!shouldShow && !wasHidden) {
+        tileWebview
+          .executeJavaScript(
+            `(() => { window.__livaTabHidden = true; document.querySelectorAll('video').forEach(v => { try { v.pause(); } catch {} }); })()`,
+          )
+          .catch(() => {});
+      } else if (shouldShow && wasHidden) {
+        tileWebview
+          .executeJavaScript(
+            `(() => {
+              window.__livaTabHidden = false;
+              if (!window.__livaUserPaused) {
+                document.querySelectorAll('video').forEach(v => {
+                  try {
+                    if (v.buffered && v.buffered.length > 0) {
+                      const edge = v.buffered.end(v.buffered.length - 1);
+                      if (edge > v.currentTime + 0.5) v.currentTime = edge - 0.35;
+                    }
+                    v.play().catch(() => {});
+                  } catch {}
+                });
+              }
+            })()`,
+          )
+          .catch(() => {});
+      }
+    }
   }
 }
 
