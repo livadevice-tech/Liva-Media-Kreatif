@@ -2,7 +2,7 @@ const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const LIVE_STATUS_KEY = "liva_livewatch_live_status_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.32";
+const UI_BUILD_VERSION = "1.0.33";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 const REMOTE_STREAMS_API_URL = "https://system.livaagency.com/api/settings/liva_live_operations_streams";
 
@@ -12,6 +12,7 @@ let mobileUserAgent = "";
 let focusedStreamId = null;
 let activePlatformFilter = "all";
 let streamLiveStatusMap = {};
+let hiddenOfflineOnBoot = new Set();
 
 function loadLiveStatusMap() {
   try {
@@ -146,22 +147,26 @@ function renderSavedList() {
   for (const s of streams) {
     const platformSymbol = s.platform === "shopee" ? "S" : "♪";
     const liveStatus = streamLiveStatusMap[s.id];
-    const dotClass = !s.isActive
-      ? ""
-      : liveStatus === "offline"
+    const isHiddenOffline = hiddenOfflineOnBoot.has(s.id);
+    const effectivelyShown = s.isActive && !isHiddenOffline;
+    const dotClass =
+      liveStatus === "offline"
         ? "offline"
-        : liveStatus === "paused"
-          ? "paused"
-          : "on";
-    const dotTitle = !s.isActive
-      ? "Nonaktif"
-      : liveStatus === "offline"
-        ? "Sedang Tidak Ada Live"
-        : liveStatus === "paused"
-          ? "Live Sedang di Jeda"
-          : "Aktif / Live";
+        : !effectivelyShown
+          ? ""
+          : liveStatus === "paused"
+            ? "paused"
+            : "on";
+    const dotTitle =
+      liveStatus === "offline"
+        ? "Sedang Tidak Ada Live (disembunyikan saat reload)"
+        : !effectivelyShown
+          ? "Nonaktif"
+          : liveStatus === "paused"
+            ? "Live Sedang di Jeda"
+            : "Aktif / Live";
     const el = document.createElement("div");
-    el.className = `saved-item ${s.isActive ? "" : "inactive"}`;
+    el.className = `saved-item ${effectivelyShown ? "" : "inactive"}`;
     el.innerHTML = `
       <div class="saved-meta" title="${escapeHtml(s.name)} (${escapeHtml(s.handleOrId || s.url)})">
         <span class="saved-platform-badge ${s.platform}">${platformSymbol}</span>
@@ -170,7 +175,7 @@ function renderSavedList() {
       </div>
       <div class="saved-actions">
         <button class="mini-btn" data-action="toggle" data-id="${s.id}" title="Tampilkan / Sembunyikan">
-          ${s.isActive ? "On" : "Off"}
+          ${effectivelyShown ? "On" : "Off"}
         </button>
         <button class="mini-btn del" data-action="delete" data-id="${s.id}" title="Hapus">×</button>
       </div>
@@ -187,7 +192,7 @@ function renderStreamGrid() {
   const countTiktokEl = document.getElementById("countTiktok");
   const countShopeeEl = document.getElementById("countShopee");
 
-  const allActiveStreams = streams.filter((s) => s.isActive);
+  const allActiveStreams = streams.filter((s) => s.isActive && !hiddenOfflineOnBoot.has(s.id));
   const tiktokActiveCount = allActiveStreams.filter((s) => s.platform === "tiktok").length;
   const shopeeActiveCount = allActiveStreams.filter((s) => s.platform === "shopee").length;
 
@@ -1278,6 +1283,11 @@ async function init() {
   }
 
   streamLiveStatusMap = loadLiveStatusMap();
+  hiddenOfflineOnBoot = new Set(
+    Object.entries(streamLiveStatusMap)
+      .filter(([, st]) => st === "offline")
+      .map(([id]) => id),
+  );
   streams = loadLocalStreams();
   renderSavedList();
   renderStreamGrid();
@@ -1320,8 +1330,15 @@ async function init() {
     if (!btn) return;
     const { action, id } = btn.dataset;
     if (action === "toggle") {
-      streams = streams.map((s) => (s.id === id ? { ...s, isActive: !s.isActive } : s));
+      if (hiddenOfflineOnBoot.has(id)) {
+        hiddenOfflineOnBoot.delete(id);
+        setStreamLiveStatus(id, "live");
+        streams = streams.map((s) => (s.id === id ? { ...s, isActive: true } : s));
+      } else {
+        streams = streams.map((s) => (s.id === id ? { ...s, isActive: !s.isActive } : s));
+      }
     } else if (action === "delete") {
+      hiddenOfflineOnBoot.delete(id);
       streams = streams.filter((s) => s.id !== id);
       if (focusedStreamId === id) focusedStreamId = null;
     }
