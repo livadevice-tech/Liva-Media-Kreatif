@@ -14663,7 +14663,7 @@ export default function App() {
                         ? clientBrands.filter((b) => b.isActive !== false).map((b) => b.name)
                         : activeBrands
                     }
-                    canEdit={canEditCurrentTab}
+                    canEdit={canEditTab("live_operations")}
                   />
                 )}
                 {/* ==================== MONITORING HOST (PERFORMANCE & KEDISIPLINAN) ==================== */}
