@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.9";
+const UI_BUILD_VERSION = "1.0.10";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -199,16 +199,58 @@ function renderStreamGrid() {
               width: 0 !important;
               height: 0 !important;
             }
+            html[data-liva-fit-pref="on"] header,
+            html[data-liva-fit-pref="on"] nav,
+            html[data-liva-fit-pref="on"] [role="banner"],
+            html[data-liva-fit-pref="on"] [data-e2e="top-nav"],
+            html[data-liva-fit-pref="on"] [class*="HeaderContainer"],
+            html[data-liva-fit-pref="on"] [class*="DivHeader"],
+            html[data-liva-fit-pref="on"] [class*="TopHeader"],
+            html[data-liva-fit-pref="on"] [class*="NavHeader"],
+            html[data-liva-fit-pref="on"] [class*="AppHeader"],
+            html[data-liva-fit-pref="on"] [class*="MobileHeader"] {
+              display: none !important;
+              height: 0 !important;
+              min-height: 0 !important;
+              max-height: 0 !important;
+              overflow: hidden !important;
+              visibility: hidden !important;
+            }
+            html[data-liva-fit="on"] [data-liva-keep="1"] {
+              position: static !important;
+              transform: none !important;
+              filter: none !important;
+              backdrop-filter: none !important;
+              perspective: none !important;
+              contain: none !important;
+              clip-path: none !important;
+              will-change: auto !important;
+              overflow: visible !important;
+              z-index: auto !important;
+              background: #000 !important;
+              margin: 0 !important;
+              padding: 0 !important;
+            }
+            html[data-liva-fit="on"] body *:not([data-liva-keep="1"]):not([data-liva-main-video="1"]) {
+              visibility: hidden !important;
+              opacity: 0 !important;
+              pointer-events: none !important;
+            }
             html[data-liva-fit="on"] video[data-liva-main-video="1"] {
               position: fixed !important;
+              inset: 0 !important;
               top: 0 !important;
               left: 0 !important;
               width: 100vw !important;
               height: 100vh !important;
+              min-width: 100vw !important;
+              min-height: 100vh !important;
               max-width: 100vw !important;
               max-height: 100vh !important;
               object-fit: cover !important;
-              z-index: 2147483640 !important;
+              visibility: visible !important;
+              opacity: 1 !important;
+              z-index: 2147483647 !important;
               background: #000 !important;
               transform: none !important;
             }
@@ -223,20 +265,30 @@ function renderStreamGrid() {
             (function() {
               window.__livaFitEnabled = true;
               function applyLivaVideoFit() {
+                document.querySelectorAll('[data-liva-keep="1"]').forEach((el) => {
+                  el.removeAttribute("data-liva-keep");
+                });
                 if (!window.__livaFitEnabled) {
+                  document.documentElement.removeAttribute("data-liva-fit-pref");
                   document.documentElement.removeAttribute("data-liva-fit");
                   return;
                 }
+                document.documentElement.setAttribute("data-liva-fit-pref", "on");
                 const videos = Array.from(document.querySelectorAll("video"));
                 let best = null;
-                let bestScore = 0;
+                let bestScore = -1;
                 for (const v of videos) {
                   const rect = v.getBoundingClientRect();
-                  const score = (v.videoWidth || rect.width) * (v.videoHeight || rect.height);
-                  if (score > bestScore && (v.readyState >= 1 || v.videoWidth > 0)) {
+                  const area = (v.videoWidth || rect.width || 1) * (v.videoHeight || rect.height || 1);
+                  const readyBonus = v.readyState >= 1 || v.videoWidth > 0 ? 1000000 : 0;
+                  const score = area + readyBonus;
+                  if (score > bestScore && (v.readyState >= 1 || v.videoWidth > 0 || v.src || v.currentSrc)) {
                     best = v;
                     bestScore = score;
                   }
+                }
+                if (!best && videos.length > 0) {
+                  best = videos[0];
                 }
                 for (const v of videos) {
                   if (v === best) {
@@ -246,6 +298,11 @@ function renderStreamGrid() {
                   }
                 }
                 if (best) {
+                  let p = best.parentElement;
+                  while (p && p !== document.documentElement) {
+                    p.setAttribute("data-liva-keep", "1");
+                    p = p.parentElement;
+                  }
                   document.documentElement.setAttribute("data-liva-fit", "on");
                 } else {
                   document.documentElement.removeAttribute("data-liva-fit");
@@ -254,7 +311,7 @@ function renderStreamGrid() {
               window.__applyLivaVideoFit = applyLivaVideoFit;
               applyLivaVideoFit();
               if (!window.__livaFitTimer) {
-                window.__livaFitTimer = setInterval(applyLivaVideoFit, 1200);
+                window.__livaFitTimer = setInterval(applyLivaVideoFit, 900);
               }
             })();
           `,
