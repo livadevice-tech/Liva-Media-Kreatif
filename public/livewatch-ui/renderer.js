@@ -2,7 +2,7 @@ const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const LIVE_STATUS_KEY = "liva_livewatch_live_status_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.35";
+const UI_BUILD_VERSION = "1.0.36";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 const REMOTE_STREAMS_API_URL = "https://system.livaagency.com/api/settings/liva_live_operations_streams";
 const REMOTE_LOGIN_API_URL = "https://system.livaagency.com/api/auth/login";
@@ -267,7 +267,15 @@ function renderStreamGrid() {
             <div class="tile-state-icon" data-tile-guard-icon="${s.id}">📺</div>
             <div class="tile-offline-title" data-tile-guard-title="${s.id}">Sedang Tidak Ada Live</div>
             <div class="tile-offline-sub" data-tile-guard-sub="${s.id}"><strong>${escapeHtml(s.name)}</strong> saat ini sedang tidak melakukan siaran live.</div>
-            <button class="tile-offline-btn" type="button" data-tile-action="reset-url" data-id="${s.id}">↻ Cek Ulang Live</button>
+            ${
+              s.platform === "shopee"
+                ? `<div class="tile-quick-update-box" data-quick-box="${s.id}">
+                    <input class="tile-quick-url-input" type="text" placeholder="Tempel link Shopee Live baru..." data-quick-url="${s.id}" />
+                    <button class="tile-offline-btn" style="margin-top:0;width:100%" type="button" data-tile-action="quick-update-url" data-id="${s.id}">✓ Update Link &amp; Putar</button>
+                    <button class="tile-offline-btn-secondary" type="button" data-tile-action="reset-url" data-id="${s.id}">↻ Cek Ulang Live</button>
+                  </div>`
+                : `<button class="tile-offline-btn" type="button" data-tile-action="reset-url" data-id="${s.id}">↻ Cek Ulang Live</button>`
+            }
           </div>
         </div>
         <div class="tile-footer">
@@ -314,7 +322,7 @@ function renderStreamGrid() {
           if (guardSubEl) {
             guardSubEl.innerHTML =
               s.platform === "shopee"
-                ? `<strong>${escapeHtml(s.name)}</strong> tidak sedang live. Silakan update link Shopee Live terbaru di web.`
+                ? `<strong>${escapeHtml(s.name)}</strong> tidak sedang live. Tempel link Shopee Live terbaru di bawah:`
                 : `<strong>${escapeHtml(s.name)}</strong> saat ini sedang tidak melakukan siaran live.`;
           }
           if (liveOverlayEl) liveOverlayEl.style.display = "none";
@@ -1666,6 +1674,46 @@ async function init() {
       if (slider) {
         slider.value = nextMuted ? "0" : "80";
       }
+    } else if (tileAction === "quick-update-url") {
+      const inputEl = tile?.querySelector(`input[data-quick-url="${id}"]`);
+      const rawUrl = String(inputEl?.value || "").trim();
+      if (!rawUrl) {
+        inputEl?.focus();
+        return;
+      }
+      const targetStream = streams.find((item) => item.id === id);
+      if (!targetStream) return;
+      const normalized = normalizeUrl(targetStream.platform, rawUrl);
+      const nextUrl = normalized.url || rawUrl;
+
+      streams = streams.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              url: nextUrl,
+              handleOrId: normalized.handleOrId || rawUrl,
+              isActive: true,
+            }
+          : item,
+      );
+      hiddenOfflineOnBoot.delete(id);
+      setStreamLiveStatus(id, "live");
+      saveLocalStreams();
+
+      if (inputEl) inputEl.value = "";
+      tile?.querySelector(`[data-tile-guard="${id}"]`)?.classList.remove("show", "state-paused");
+      const liveOv = tile?.querySelector(`[data-tile-live-overlay="${id}"]`);
+      if (liveOv) liveOv.style.display = "inline-flex";
+
+      if (!webview && typeof tile?.__mountWebviewNow === "function") {
+        tile.__mountWebviewNow();
+      } else if (webview) {
+        webview.loadURL(nextUrl).catch(() => {
+          webview.src = nextUrl;
+        });
+      }
+      renderSavedList();
+      void saveStreamsToDatabase(true);
     } else if (tileAction === "reload" || tileAction === "reset-url") {
       const targetStream = streams.find((item) => item.id === id);
       setStreamLiveStatus(id, "live");
