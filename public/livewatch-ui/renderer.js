@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.21";
+const UI_BUILD_VERSION = "1.0.22";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -271,6 +271,11 @@ function renderStreamGrid() {
             `
             (function() {
               window.__livaFitEnabled = true;
+              window.__livaUserPaused = false;
+              let lastTaggedMedia = null;
+              let lastVideoTime = -1;
+              let stallTicks = 0;
+
               function collectMedia(root, outVideos, outCanvases) {
                 try {
                   root.querySelectorAll("video").forEach((v) => outVideos.push(v));
@@ -280,19 +285,41 @@ function renderStreamGrid() {
                   });
                 } catch {}
               }
+
               function applyLivaVideoFit() {
-                document.querySelectorAll('[data-liva-keep="1"]').forEach((el) => {
-                  el.removeAttribute("data-liva-keep");
-                });
-                document.querySelectorAll('[data-liva-main-video="1"]').forEach((el) => {
-                  el.removeAttribute("data-liva-main-video");
-                });
                 if (!window.__livaFitEnabled) {
+                  if (lastTaggedMedia) {
+                    document.querySelectorAll('[data-liva-keep="1"]').forEach((el) => el.removeAttribute("data-liva-keep"));
+                    document.querySelectorAll('[data-liva-main-video="1"]').forEach((el) => el.removeAttribute("data-liva-main-video"));
+                    lastTaggedMedia = null;
+                  }
                   document.documentElement.removeAttribute("data-liva-fit-pref");
                   document.documentElement.removeAttribute("data-liva-fit");
                   return;
                 }
-                document.documentElement.setAttribute("data-liva-fit-pref", "on");
+                if (document.documentElement.getAttribute("data-liva-fit-pref") !== "on") {
+                  document.documentElement.setAttribute("data-liva-fit-pref", "on");
+                }
+
+                // Fast path: if already locked onto a live playing element, avoid mutating DOM attributes (prevents GPU/MSE stutter)
+                if (
+                  lastTaggedMedia &&
+                  lastTaggedMedia.isConnected &&
+                  lastTaggedMedia.getAttribute("data-liva-main-video") === "1" &&
+                  document.documentElement.getAttribute("data-liva-fit") === "on"
+                ) {
+                  if (lastTaggedMedia.tagName === "VIDEO" && lastTaggedMedia.videoWidth > 0) {
+                    if (!window.__livaUserPaused && lastTaggedMedia.paused) {
+                      lastTaggedMedia.muted = true;
+                      lastTaggedMedia.play().catch(() => {});
+                    }
+                    return;
+                  }
+                  if (lastTaggedMedia.tagName === "CANVAS" && lastTaggedMedia.width >= 180) {
+                    return;
+                  }
+                }
+
                 const videos = [];
                 const canvases = [];
                 collectMedia(document, videos, canvases);
@@ -300,7 +327,7 @@ function renderStreamGrid() {
                 let best = null;
                 let bestScore = 0;
                 for (const v of videos) {
-                  if (v.paused) {
+                  if (!window.__livaUserPaused && v.paused) {
                     v.muted = true;
                     v.play().catch(() => {});
                   }
@@ -328,7 +355,6 @@ function renderStreamGrid() {
                   }
                 }
                 if (!best) {
-                  // Auto-click TikTok "Watch LIVE" / "Play" overlay buttons if stream is waiting for interaction
                   const btns = document.querySelectorAll('button, [role="button"]');
                   for (const b of btns) {
                     const txt = (b.textContent || "").trim().toLowerCase();
@@ -339,21 +365,62 @@ function renderStreamGrid() {
                   }
                 }
                 if (best) {
+                  document.querySelectorAll('[data-liva-keep="1"]').forEach((el) => el.removeAttribute("data-liva-keep"));
+                  document.querySelectorAll('[data-liva-main-video="1"]').forEach((el) => el.removeAttribute("data-liva-main-video"));
                   best.setAttribute("data-liva-main-video", "1");
                   let p = best.parentElement;
                   while (p && p !== document.documentElement) {
                     p.setAttribute("data-liva-keep", "1");
                     p = p.parentElement;
                   }
+                  lastTaggedMedia = best;
                   document.documentElement.setAttribute("data-liva-fit", "on");
                 } else {
+                  lastTaggedMedia = null;
                   document.documentElement.removeAttribute("data-liva-fit");
                 }
               }
+
+              // Live-edge freeze watchdog: detects MSE buffer stalls (common on Shopee Live) and jumps to live edge
+              function checkLiveFreeze() {
+                if (window.__livaUserPaused) {
+                  stallTicks = 0;
+                  return;
+                }
+                const v = document.querySelector('video[data-liva-main-video="1"]') || document.querySelector("video");
+                if (!v || v.videoWidth === 0) return;
+                const cur = v.currentTime;
+                if (Math.abs(cur - lastVideoTime) < 0.05) {
+                  stallTicks++;
+                  if (stallTicks === 2 || stallTicks === 3) {
+                    try {
+                      if (v.buffered && v.buffered.length > 0) {
+                        const liveEdge = v.buffered.end(v.buffered.length - 1);
+                        if (liveEdge > cur + 0.3) {
+                          v.currentTime = Math.max(cur + 0.1, liveEdge - 0.35);
+                        }
+                      }
+                      v.muted = true;
+                      v.play().catch(() => {});
+                    } catch {}
+                  } else if (stallTicks >= 5) {
+                    stallTicks = 0;
+                    window.__livaNeedsSoftReload = true;
+                  }
+                } else {
+                  lastVideoTime = cur;
+                  stallTicks = 0;
+                  window.__livaNeedsSoftReload = false;
+                }
+              }
+
               window.__applyLivaVideoFit = applyLivaVideoFit;
               applyLivaVideoFit();
               if (!window.__livaFitTimer) {
-                window.__livaFitTimer = setInterval(applyLivaVideoFit, 900);
+                window.__livaFitTimer = setInterval(applyLivaVideoFit, 1500);
+              }
+              if (!window.__livaFreezeTimer) {
+                window.__livaFreezeTimer = setInterval(checkLiveFreeze, 3000);
               }
             })();
           `,
@@ -503,11 +570,23 @@ function renderStreamGrid() {
                 const vw = media ? (media.videoWidth || media.width || 0) : 0;
                 const vh = media ? (media.videoHeight || media.height || 0) : 0;
 
-                return { viewers, durationText, startEpochSec, videoSec, vw, vh };
+                const needsSoftReload = Boolean(window.__livaNeedsSoftReload);
+                if (needsSoftReload) window.__livaNeedsSoftReload = false;
+
+                return { viewers, durationText, startEpochSec, videoSec, vw, vh, needsSoftReload };
               })()`,
             )
             .then((info) => {
               if (!info) return;
+              // Gently recover frozen Shopee Live stream (at most once per 45s)
+              if (info.needsSoftReload && s.platform === "shopee") {
+                const lastRecover = Number(webview.dataset.lastFreezeRecover || "0");
+                if (Date.now() - lastRecover > 45000) {
+                  webview.dataset.lastFreezeRecover = String(Date.now());
+                  webview.reload();
+                  return;
+                }
+              }
               if (info.vw > 0 && info.vh > 0) {
                 const ratio = info.vw / info.vh;
                 if (ratio >= 0.42 && ratio <= 1.85) {
@@ -760,7 +839,7 @@ async function init() {
       btn.textContent = isPaused ? "❚❚" : "▶";
       webview
         .executeJavaScript(
-          `(() => { const v = document.querySelector('video[data-liva-main-video="1"]') || document.querySelector('video'); if (v) { ${isPaused ? "v.play()" : "v.pause()"}; } })()`,
+          `(() => { window.__livaUserPaused = ${isPaused ? "false" : "true"}; const v = document.querySelector('video[data-liva-main-video="1"]') || document.querySelector('video'); if (v) { ${isPaused ? "v.play()" : "v.pause()"}; } })()`,
         )
         .catch(() => {});
     } else if (tileAction === "mute" && webview) {
