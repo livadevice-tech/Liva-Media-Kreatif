@@ -2,7 +2,7 @@ const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const LIVE_STATUS_KEY = "liva_livewatch_live_status_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.31";
+const UI_BUILD_VERSION = "1.0.32";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 const REMOTE_STREAMS_API_URL = "https://system.livaagency.com/api/settings/liva_live_operations_streams";
 
@@ -238,12 +238,8 @@ function renderStreamGrid() {
           </div>
           <div class="tile-controls">
             <button class="tile-fit-btn active-green" data-tile-action="fit" data-id="${s.id}" title="Fit Video Full / Mode Web Chat">Fit</button>
-            <button class="tile-more-btn" data-tile-action="more" data-id="${s.id}" title="Opsi Lainnya">⋯</button>
-            <div class="tile-more-menu" data-tile-menu="${s.id}">
-              <button class="tile-menu-item" type="button" data-tile-action="reload" data-id="${s.id}">↻ Reload Layar</button>
-              <button class="tile-menu-item" type="button" data-tile-action="focus" data-id="${s.id}">⤢ Perbesar Layar</button>
-              <button class="tile-menu-item danger" type="button" data-tile-action="hide" data-id="${s.id}">✕ Tutup Layar</button>
-            </div>
+            <button class="tile-icon-btn" type="button" data-tile-action="reload" data-id="${s.id}" title="Refresh Layar">↻</button>
+            <button class="tile-icon-btn danger" type="button" data-tile-action="hide" data-id="${s.id}" title="Tutup Layar">×</button>
           </div>
         </div>
         <div class="tile-stage">
