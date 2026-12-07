@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.23";
+const UI_BUILD_VERSION = "1.0.24";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
 
 let streams = [];
@@ -159,6 +159,7 @@ function renderStreamGrid() {
             </div>
           </div>
           <span class="tile-viewers-overlay" data-tile-viewers="${s.id}" style="display:none" title="Penonton Aktif">👁 --</span>
+          <div class="tile-comment-overlay" data-tile-comment="${s.id}" style="display:none" title="Komentar Terbaru"></div>
           <div class="tile-offline-guard" data-tile-guard="${s.id}">
             <div class="tile-offline-title">Akun Belum / Selesai Live</div>
             <div class="tile-offline-sub">TikTok mencoba pindah ke live lain. Layar dikunci ke <strong>${escapeHtml(s.name)}</strong>.</div>
@@ -525,9 +526,10 @@ function renderStreamGrid() {
         setTimeout(syncVideoAspectRatio, 3000);
         setTimeout(syncVideoAspectRatio, 6000);
 
-        // Poll real live viewer count & live duration directly from TikTok / Shopee DOM + state
+        // Poll real live viewer count, duration, and 1 latest live comment from TikTok / Shopee DOM
         const viewersEl = tile.querySelector(`[data-tile-viewers="${s.id}"]`);
         const durationEl = tile.querySelector(`[data-tile-duration="${s.id}"]`);
+        const commentEl = tile.querySelector(`[data-tile-comment="${s.id}"]`);
         let durationBaseSec = null;
         let durationBaseAt = 0;
 
@@ -633,7 +635,50 @@ function renderStreamGrid() {
                   }
                 } catch {}
 
-                // 4) Video OR Canvas dimensions + fallback currentTime
+                // 4) Extract 1 latest live chat comment (TikTok & Shopee)
+                let latestCommentUser = "";
+                let latestCommentText = "";
+                try {
+                  const commentSelectors = [
+                    '[data-e2e="chat-message"]',
+                    '[class*="DivChatMessage"]',
+                    '[class*="ChatMessageItem"]',
+                    '[class*="chat-message"]',
+                    '[class*="chat-item"]',
+                    '[class*="comment-item"]',
+                    '[class*="message-item"]'
+                  ];
+                  let msgNodes = [];
+                  for (const sel of commentSelectors) {
+                    const found = document.querySelectorAll(sel);
+                    if (found && found.length > 0) {
+                      msgNodes = Array.from(found);
+                      break;
+                    }
+                  }
+                  for (let i = msgNodes.length - 1; i >= Math.max(0, msgNodes.length - 8); i--) {
+                    const node = msgNodes[i];
+                    const userNode =
+                      node.querySelector('[data-e2e="message-owner-name"]') ||
+                      node.querySelector('[class*="UserName"]') ||
+                      node.querySelector('[class*="username"]') ||
+                      node.querySelector('[class*="nickname"]') ||
+                      node.querySelector('[class*="sender"]');
+                    const rawUser = (userNode?.textContent || "").trim().replace(/:$/, "");
+                    const fullTxt = (node.textContent || "").replace(/\\s+/g, " ").trim();
+                    let body = fullTxt;
+                    if (rawUser && body.startsWith(rawUser)) {
+                      body = body.slice(rawUser.length).replace(/^[\\s:：]+/, "").trim();
+                    }
+                    if (body && body.length >= 2 && body.length <= 160) {
+                      latestCommentUser = rawUser.slice(0, 22);
+                      latestCommentText = body.slice(0, 110);
+                      break;
+                    }
+                  }
+                } catch {}
+
+                // 5) Video OR Canvas dimensions + fallback currentTime
                 const media =
                   document.querySelector('[data-liva-main-video="1"]') ||
                   document.querySelector('video');
@@ -647,7 +692,17 @@ function renderStreamGrid() {
                 const needsSoftReload = Boolean(window.__livaNeedsSoftReload);
                 if (needsSoftReload) window.__livaNeedsSoftReload = false;
 
-                return { viewers, durationText, startEpochSec, videoSec, vw, vh, needsSoftReload };
+                return {
+                  viewers,
+                  durationText,
+                  startEpochSec,
+                  videoSec,
+                  vw,
+                  vh,
+                  needsSoftReload,
+                  latestCommentUser,
+                  latestCommentText,
+                };
               })()`,
             )
             .then((info) => {
@@ -670,6 +725,13 @@ function renderStreamGrid() {
               if (viewersEl && info.viewers) {
                 viewersEl.textContent = `👁 ${formatViewerCount(info.viewers)}`;
                 viewersEl.style.display = "inline-flex";
+              }
+              if (commentEl && info.latestCommentText) {
+                const userHtml = info.latestCommentUser
+                  ? `<span class="tile-comment-user">${escapeHtml(info.latestCommentUser)}:</span>`
+                  : "";
+                commentEl.innerHTML = `💬 ${userHtml}${escapeHtml(info.latestCommentText)}`;
+                commentEl.style.display = "-webkit-box";
               }
               if (info.durationText) {
                 const parts = info.durationText.split(":").map(Number);
@@ -701,7 +763,7 @@ function renderStreamGrid() {
             return;
           }
           pollLiveTelemetry();
-        }, 5000);
+        }, 3000);
 
         const durationTickInterval = setInterval(() => {
           if (!webview.isConnected) {
