@@ -1,7 +1,7 @@
 const STORAGE_KEY = "liva_livewatch_local_streams_v1";
 const SERVER_CFG_KEY = "liva_livewatch_server_cfg_v1";
 const SHARED_PARTITION = "persist:livewatch";
-const UI_BUILD_VERSION = "1.0.14";
+const UI_BUILD_VERSION = "1.0.15";
 const ANDROID_MOBILE_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36";
 const REMOTE_VERSION_URL = "https://system.livaagency.com/livewatch-ui/version.json";
@@ -821,16 +821,38 @@ async function init() {
 
   document.getElementById("btnSyncServer").addEventListener("click", syncFromLivaServer);
 
-  // Instant OTA UI Update + Desktop Updater wiring
+  // Instant OTA UI Update + Reload Aplikasi wiring
   const btnCheckUpdate = document.getElementById("btnCheckUpdate");
+  const btnReloadApp = document.getElementById("btnReloadApp");
   const updateBanner = document.getElementById("updateBanner");
   const updateBannerText = document.getElementById("updateBannerText");
   const btnInstallUpdate = document.getElementById("btnInstallUpdate");
   let pendingUiReload = false;
 
-  if (btnCheckUpdate) {
-    btnCheckUpdate.textContent = `v${UI_BUILD_VERSION} • Update Instan`;
+  async function triggerInstantAppReload(triggerBtn) {
+    if (triggerBtn) {
+      triggerBtn.textContent = "Mereload...";
+      triggerBtn.disabled = true;
+    }
+    try {
+      if (window.liveWatchBridge?.reloadUi) {
+        await window.liveWatchBridge.reloadUi();
+        return;
+      }
+    } catch {
+      // fallback to browser location reload below
+    }
+    const base = window.location.href.split("?")[0];
+    window.location.replace(`${base}?t=${Date.now()}`);
   }
+
+  if (btnCheckUpdate) {
+    btnCheckUpdate.textContent = `v${UI_BUILD_VERSION} • Cek Update`;
+  }
+
+  btnReloadApp?.addEventListener("click", () => {
+    void triggerInstantAppReload(btnReloadApp);
+  });
 
   async function checkRemoteUiVersion(silent = true) {
     try {
@@ -841,10 +863,10 @@ async function init() {
       if (latestUi && latestUi !== UI_BUILD_VERSION) {
         pendingUiReload = true;
         updateBanner.style.display = "flex";
-        updateBannerText.textContent = `Update baru v${latestUi} tersedia! Klik Update Instan (tanpa close / install ulang).`;
-        btnInstallUpdate.textContent = "Update Instan";
+        updateBannerText.textContent = `Update v${latestUi} siap diterapkan! Klik "Reload Aplikasi" (tanpa close / install ulang).`;
+        btnInstallUpdate.textContent = "↻ Reload Aplikasi";
         btnInstallUpdate.disabled = false;
-        if (btnCheckUpdate) btnCheckUpdate.textContent = `Update v${latestUi}`;
+        if (btnCheckUpdate) btnCheckUpdate.textContent = `Update v${latestUi} Siap`;
         return true;
       }
       if (!silent && btnCheckUpdate) {
@@ -861,23 +883,20 @@ async function init() {
   setInterval(() => void checkRemoteUiVersion(true), 120000);
 
   btnCheckUpdate?.addEventListener("click", async () => {
-    btnCheckUpdate.textContent = "Memperbarui...";
+    btnCheckUpdate.textContent = "Mengecek...";
     const hasUiUpdate = await checkRemoteUiVersion(false);
-    if (hasUiUpdate && window.liveWatchBridge?.reloadUi) {
-      await window.liveWatchBridge.reloadUi();
-      return;
-    }
-    if (window.liveWatchBridge?.reloadUi && !hasUiUpdate) {
-      // Allow quick manual refresh to ensure latest remote UI is loaded
-      btnCheckUpdate.textContent = `v${UI_BUILD_VERSION} • Terbaru`;
+    if (!hasUiUpdate) {
+      updateBanner.style.display = "flex";
+      updateBannerText.textContent = `Aplikasi sudah di versi terbaru (v${UI_BUILD_VERSION}). Klik "Reload Aplikasi" jika ingin menyegarkan tampilan.`;
+      pendingUiReload = true;
+      btnInstallUpdate.textContent = "↻ Reload Aplikasi";
+      btnInstallUpdate.disabled = false;
     }
   });
 
   btnInstallUpdate?.addEventListener("click", () => {
-    if (pendingUiReload && window.liveWatchBridge?.reloadUi) {
-      btnInstallUpdate.textContent = "Memperbarui...";
-      btnInstallUpdate.disabled = true;
-      void window.liveWatchBridge.reloadUi();
+    if (pendingUiReload) {
+      void triggerInstantAppReload(btnInstallUpdate);
       return;
     }
     window.liveWatchBridge?.installUpdate();
