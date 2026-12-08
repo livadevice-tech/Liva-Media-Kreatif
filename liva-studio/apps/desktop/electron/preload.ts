@@ -94,6 +94,8 @@ const livaStudioBridge = {
     ipcRenderer.invoke("liva-studio:recording-delete", filePath),
   openRecordingsFolder: (): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke("liva-studio:recording-open-folder"),
+  chooseRecordingsFolder: (): Promise<{ ok: boolean; dir?: string }> =>
+    ipcRenderer.invoke("liva-studio:recording-choose-folder"),
   openRecordingFile: (filePath: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke("liva-studio:recording-open-file", filePath),
 };

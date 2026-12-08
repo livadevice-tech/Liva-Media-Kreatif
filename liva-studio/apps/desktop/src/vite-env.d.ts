@@ -36,6 +36,7 @@ declare global {
       listRecordings: () => Promise<RecordingFileEntry[]>;
       deleteRecording: (filePath: string) => Promise<{ ok: boolean; error?: string }>;
       openRecordingsFolder: () => Promise<{ ok: boolean }>;
+      chooseRecordingsFolder: () => Promise<{ ok: boolean; dir?: string }>;
       openRecordingFile: (filePath: string) => Promise<{ ok: boolean }>;
     };
   }

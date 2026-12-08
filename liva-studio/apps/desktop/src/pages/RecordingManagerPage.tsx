@@ -26,6 +26,7 @@ export function RecordingManagerPage() {
 
   const setRecordingFormat = useStudioStore((s) => s.setRecordingFormat);
   const toggleRecording = useStudioStore((s) => s.toggleRecording);
+  const chooseRecordingsFolder = useStudioStore((s) => s.chooseRecordingsFolder);
   const refreshRecordings = useStudioStore((s) => s.refreshRecordings);
   const deleteRecordingFile = useStudioStore((s) => s.deleteRecordingFile);
 
@@ -74,6 +75,14 @@ export function RecordingManagerPage() {
                 <span className="w-2.5 h-2.5 rounded-full bg-rose-400" /> Start Recording
               </>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => chooseRecordingsFolder()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#161c2c] hover:bg-[#1e263b] text-slate-200 text-xs font-semibold border border-[#27314a]"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-indigo-400" /> Pilih Folder
           </button>
 
           <button

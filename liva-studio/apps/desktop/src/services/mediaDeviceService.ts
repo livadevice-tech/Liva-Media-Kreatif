@@ -16,8 +16,9 @@ export interface ActiveCameraEntry {
 interface ActiveAudioNodeGraph {
   channelId: string;
   deviceId: string;
-  stream: MediaStream;
-  source: MediaStreamAudioSourceNode;
+  stream?: MediaStream;
+  mediaElement?: HTMLAudioElement;
+  source: MediaStreamAudioSourceNode | MediaElementAudioSourceNode;
   gain: GainNode;
   delay: DelayNode;
   analyser: AnalyserNode;
@@ -228,6 +229,57 @@ class MediaDeviceService {
     this.audioGraphs.set(params.channelId, graph);
   }
 
+  async startAudioMediaFile(params: {
+    channelId: string;
+    objectUrl: string;
+    volume: number;
+    muted: boolean;
+    delayMs: number;
+    monitoring: boolean;
+  }): Promise<void> {
+    this.stopAudioChannel(params.channelId);
+
+    const audioEl = new Audio(params.objectUrl);
+    audioEl.loop = true;
+    audioEl.crossOrigin = "anonymous";
+
+    const ctx = this.getAudioContext();
+    const source = ctx.createMediaElementSource(audioEl);
+    const delay = ctx.createDelay(1.0);
+    delay.delayTime.value = Math.max(0, Math.min(0.5, params.delayMs / 1000));
+
+    const gain = ctx.createGain();
+    gain.gain.value = params.muted ? 0 : Math.max(0, Math.min(1, params.volume / 100));
+
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.75;
+
+    source.connect(delay);
+    delay.connect(gain);
+    gain.connect(analyser);
+    if (this.mixBus) {
+      gain.connect(this.mixBus);
+    }
+    if (params.monitoring) {
+      gain.connect(ctx.destination);
+    }
+
+    await audioEl.play();
+
+    this.audioGraphs.set(params.channelId, {
+      channelId: params.channelId,
+      deviceId: "media-file",
+      mediaElement: audioEl,
+      source,
+      gain,
+      delay,
+      analyser,
+      dataArray: new Uint8Array(new ArrayBuffer(analyser.fftSize)),
+      monitoring: params.monitoring,
+    });
+  }
+
   stopAudioChannel(channelId: string): void {
     const graph = this.audioGraphs.get(channelId);
     if (!graph) return;
@@ -239,7 +291,13 @@ class MediaDeviceService {
     } catch {
       // ignore disconnect cleanup errors
     }
-    graph.stream.getTracks().forEach((t) => t.stop());
+    if (graph.stream) {
+      graph.stream.getTracks().forEach((t) => t.stop());
+    }
+    if (graph.mediaElement) {
+      graph.mediaElement.pause();
+      graph.mediaElement.src = "";
+    }
     this.audioGraphs.delete(channelId);
   }
 

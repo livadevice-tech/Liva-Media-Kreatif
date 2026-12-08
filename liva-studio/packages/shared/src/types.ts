@@ -23,7 +23,15 @@ export type SourceKind =
   | "promo_overlay";
 
 export type VideoResolution = "1280x720" | "1920x1080";
-export type VideoFps = 30 | 60;
+export type VideoFps = 24 | 30 | 60;
+
+export interface OutputCanvasSettings {
+  width: number;
+  height: number;
+  fps: VideoFps;
+  bitrateKbps: number;
+  encoder: "NVENC" | "AMD_AMF" | "INTEL_QSV" | "X264_FALLBACK";
+}
 
 export interface HardwareVideoDevice {
   deviceId: string;

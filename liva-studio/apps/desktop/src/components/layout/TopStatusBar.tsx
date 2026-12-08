@@ -4,9 +4,12 @@ import { useStudioStore } from "../../store/useStudioStore";
 export function TopStatusBar() {
   const isStandbyActive = useStudioStore((s) => s.isStandbyActive);
   const isRecording = useStudioStore((s) => s.isRecording);
+  const destinations = useStudioStore((s) => s.destinations);
   const telemetry = useStudioStore((s) => s.telemetry);
   const updateStatus = useStudioStore((s) => s.updateStatus);
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
+
+  const liveCount = destinations.filter((d) => d.status === "live").length;
 
   const handleCheckUpdate = () => {
     window.livaStudio?.checkForUpdates();
@@ -18,20 +21,29 @@ export function TopStatusBar() {
       <div className="flex items-center gap-3">
         <div
           className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border ${
-            isStandbyActive
-              ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
-              : "bg-slate-800/80 text-slate-300 border-slate-700"
+            liveCount > 0
+              ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+              : isStandbyActive
+                ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                : telemetry.engineConnected
+                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                  : "bg-slate-800/80 text-slate-300 border-slate-700"
           }`}
         >
-          {isStandbyActive ? (
+          {liveCount > 0 ? (
+            <>
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+              ON AIR ({liveCount} OUTPUT)
+            </>
+          ) : isStandbyActive ? (
             <>
               <PauseCircle className="w-3.5 h-3.5 text-amber-400" />
               STANDBY SCENE ACTIVE
             </>
           ) : (
             <>
-              <Radio className="w-3.5 h-3.5 text-slate-400" />
-              OFFLINE — ENGINE NOT ATTACHED
+              <Radio className="w-3.5 h-3.5 text-emerald-400" />
+              {telemetry.engineConnected ? "READY — FFMPEG ENGINE OK" : "STANDBY — LOCAL MODE"}
             </>
           )}
         </div>
@@ -39,7 +51,7 @@ export function TopStatusBar() {
         {isRecording && (
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
             <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-            REC (UI SHELL)
+            REC LOCAL
           </div>
         )}
       </div>

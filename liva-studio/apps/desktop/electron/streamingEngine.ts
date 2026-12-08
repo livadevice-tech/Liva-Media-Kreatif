@@ -1,4 +1,4 @@
-import { app, shell } from "electron";
+import { app, dialog, shell } from "electron";
 import { spawn, execFile, ChildProcess } from "child_process";
 import fs from "fs";
 import path from "path";
@@ -17,8 +17,8 @@ export interface StartOutputRequest {
   label: string;
   rtmpUrl: string;
   streamKey: string;
-  resolution: "1280x720" | "1920x1080";
-  fps: 30 | 60;
+  resolution: string;
+  fps: 24 | 30 | 60;
   bitrateKbps: number;
   encoder: "NVENC" | "AMD_AMF" | "INTEL_QSV" | "X264_FALLBACK";
 }
@@ -82,6 +82,7 @@ export class LivaStreamingEngine {
   private outputs = new Map<string, ActiveOutputProcess>();
   private recordingStream: fs.WriteStream | null = null;
   private activeRecordingPath: string | null = null;
+  private customRecordingsDir: string | null = null;
   private recordingStartedAt = 0;
   private capabilities: EngineCapabilities | null = null;
   private onTelemetry: (event: OutputTelemetryEvent) => void;
@@ -93,11 +94,29 @@ export class LivaStreamingEngine {
   }
 
   getRecordingsDir(): string {
-    const dir = path.join(app.getPath("videos"), "Liva Studio Recordings");
+    const dir =
+      this.customRecordingsDir ||
+      path.join(app.getPath("videos"), "Liva Studio Recordings");
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
     return dir;
+  }
+
+  async chooseRecordingsFolder(): Promise<{ ok: boolean; dir?: string }> {
+    const result = await dialog.showOpenDialog({
+      title: "Pilih Folder Penyimpanan Rekaman Lokal — Liva Studio",
+      defaultPath: this.getRecordingsDir(),
+      properties: ["openDirectory", "createDirectory"],
+    });
+    if (result.canceled || !result.filePaths?.[0]) {
+      return { ok: false };
+    }
+    this.customRecordingsDir = result.filePaths[0];
+    if (this.capabilities) {
+      this.capabilities.recordingsDir = this.customRecordingsDir;
+    }
+    return { ok: true, dir: this.customRecordingsDir };
   }
 
   async detectCapabilities(): Promise<EngineCapabilities> {

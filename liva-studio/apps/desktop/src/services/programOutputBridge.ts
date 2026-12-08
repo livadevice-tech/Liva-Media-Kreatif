@@ -19,16 +19,17 @@ class ProgramOutputBridge {
     if (this.running) return;
     this.running = true;
 
+    const outCfg = useStudioStore.getState().outputSettings;
     const canvas = document.createElement("canvas");
-    canvas.width = 1280;
-    canvas.height = 720;
+    canvas.width = Math.max(320, Math.min(3840, outCfg.width));
+    canvas.height = Math.max(240, Math.min(3840, outCfg.height));
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
 
-    // 30 FPS steady frame clock (works reliably even when window loses focus)
-    this.timer = window.setInterval(() => this.drawMasterFrame(), 33);
+    const intervalMs = Math.max(16, Math.round(1000 / outCfg.fps));
+    this.timer = window.setInterval(() => this.drawMasterFrame(), intervalMs);
 
-    const videoStream = canvas.captureStream(30);
+    const videoStream = canvas.captureStream(outCfg.fps);
     const audioStream = mediaDeviceService.getMixedAudioStream();
     const combined = new MediaStream([
       ...videoStream.getVideoTracks(),
@@ -141,11 +142,13 @@ class ProgramOutputBridge {
         .filter((s) => s.visible && (s.kind === "promo_overlay" || s.kind === "text"))
         .sort((a, b) => a.zIndex - b.zIndex);
 
+      const cw = Math.max(320, state.outputSettings.width);
+      const ch = Math.max(240, state.outputSettings.height);
       sorted.forEach((src) => {
-        const x = (src.x / 1920) * canvas.width;
-        const y = (src.y / 1080) * canvas.height;
-        const w = (src.width / 1920) * canvas.width;
-        const h = (src.height / 1080) * canvas.height;
+        const x = (src.x / cw) * canvas.width;
+        const y = (src.y / ch) * canvas.height;
+        const w = (src.width / cw) * canvas.width;
+        const h = (src.height / ch) * canvas.height;
 
         ctx.save();
         ctx.globalAlpha = src.opacity / 100;

@@ -296,6 +296,11 @@ ipcMain.handle("liva-studio:recording-open-folder", () => {
   return { ok: true };
 });
 
+ipcMain.handle("liva-studio:recording-choose-folder", async () => {
+  if (!streamingEngine) return { ok: false };
+  return streamingEngine.chooseRecordingsFolder();
+});
+
 ipcMain.handle("liva-studio:recording-open-file", (_event, filePath: string) => {
   streamingEngine?.openRecordingFile(filePath);
   return { ok: true };

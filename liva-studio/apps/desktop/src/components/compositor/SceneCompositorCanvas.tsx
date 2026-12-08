@@ -1,22 +1,22 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, Film, Globe, PauseCircle } from "lucide-react";
+import { Camera, Film, Globe, Maximize2, PauseCircle } from "lucide-react";
 import type { SceneSource, StudioScene } from "@shared/types";
 import { useStudioStore } from "../../store/useStudioStore";
 import { ProcessedCameraCanvas } from "../media/ProcessedCameraCanvas";
-
-const CANVAS_W = 1920;
-const CANVAS_H = 1080;
 
 interface SceneCompositorCanvasProps {
   scene: StudioScene;
   interactive?: boolean;
 }
 
+type DragMode = "move" | "nw" | "ne" | "sw" | "se";
+
 export function SceneCompositorCanvas({
   scene,
   interactive = true,
 }: SceneCompositorCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const outputSettings = useStudioStore((s) => s.outputSettings);
   const selectedSourceId = useStudioStore((s) => s.selectedSourceId);
   const selectSource = useStudioStore((s) => s.selectSource);
   const updateSourceTransform = useStudioStore((s) => s.updateSourceTransform);
@@ -27,18 +27,24 @@ export function SceneCompositorCanvas({
 
   const [transitionActive, setTransitionActive] = useState(false);
 
-  // Trigger brief scene transition animation when active scene changes
+  const canvasW = Math.max(320, outputSettings.width || 1920);
+  const canvasH = Math.max(240, outputSettings.height || 1080);
+  const isVertical = canvasH > canvasW;
+
   useEffect(() => {
     if (scene.transition === "cut") return;
     setTransitionActive(true);
-    const t = setTimeout(() => setTransitionActive(false), Math.min(600, scene.transitionMs));
+    const t = setTimeout(
+      () => setTransitionActive(false),
+      Math.min(600, scene.transitionMs)
+    );
     return () => clearTimeout(t);
   }, [scene.id, scene.transition, scene.transitionMs]);
 
   const startDrag = (
     e: React.PointerEvent,
     src: SceneSource,
-    mode: "move" | "resize"
+    mode: DragMode
   ) => {
     if (!interactive || src.locked) return;
     e.stopPropagation();
@@ -54,8 +60,8 @@ export function SceneCompositorCanvas({
     const origW = src.width;
     const origH = src.height;
 
-    const scaleX = CANVAS_W / rect.width;
-    const scaleY = CANVAS_H / rect.height;
+    const scaleX = canvasW / rect.width;
+    const scaleY = canvasH / rect.height;
 
     const onMove = (ev: PointerEvent) => {
       const dx = (ev.clientX - startX) * scaleX;
@@ -66,12 +72,42 @@ export function SceneCompositorCanvas({
           x: Math.round(origX + dx),
           y: Math.round(origY + dy),
         });
-      } else {
-        updateSourceTransform(scene.id, src.id, {
-          width: Math.max(120, Math.round(origW + dx)),
-          height: Math.max(60, Math.round(origH + dy)),
-        });
+        return;
       }
+
+      let nextX = origX;
+      let nextY = origY;
+      let nextW = origW;
+      let nextH = origH;
+
+      if (mode === "se") {
+        nextW = Math.max(100, origW + dx);
+        nextH = Math.max(60, origH + dy);
+      } else if (mode === "sw") {
+        const clampedW = Math.max(100, origW - dx);
+        nextX = origX + (origW - clampedW);
+        nextW = clampedW;
+        nextH = Math.max(60, origH + dy);
+      } else if (mode === "ne") {
+        nextW = Math.max(100, origW + dx);
+        const clampedH = Math.max(60, origH - dy);
+        nextY = origY + (origH - clampedH);
+        nextH = clampedH;
+      } else if (mode === "nw") {
+        const clampedW = Math.max(100, origW - dx);
+        const clampedH = Math.max(60, origH - dy);
+        nextX = origX + (origW - clampedW);
+        nextY = origY + (origH - clampedH);
+        nextW = clampedW;
+        nextH = clampedH;
+      }
+
+      updateSourceTransform(scene.id, src.id, {
+        x: Math.round(nextX),
+        y: Math.round(nextY),
+        width: Math.round(nextW),
+        height: Math.round(nextH),
+      });
     };
 
     const onUp = () => {
@@ -98,10 +134,15 @@ export function SceneCompositorCanvas({
     <div
       ref={containerRef}
       onClick={() => interactive && selectSource(null)}
-      style={{ transitionDuration: `${scene.transition === "cut" ? 0 : scene.transitionMs}ms` }}
-      className={`w-full max-w-4xl aspect-video rounded-lg border border-[#263047] bg-[#070a11] relative overflow-hidden shadow-2xl select-none transition-all ${transitionClass}`}
+      style={{
+        aspectRatio: `${canvasW} / ${canvasH}`,
+        transitionDuration: `${scene.transition === "cut" ? 0 : scene.transitionMs}ms`,
+      }}
+      className={`${
+        isVertical ? "h-full max-h-full w-auto" : "w-full max-w-4xl max-h-full"
+      } rounded-lg border border-[#263047] bg-[#070a11] relative overflow-hidden shadow-2xl select-none transition-all ${transitionClass}`}
     >
-      {/* Standby Backdrop if standby scene has no uploaded video */}
+      {/* Standby Backdrop */}
       {scene.isStandby && (
         <div className="absolute inset-0 bg-gradient-to-br from-amber-950/60 via-[#0d111d] to-indigo-950/60 flex flex-col items-center justify-center text-center p-6 pointer-events-none">
           <PauseCircle className="w-12 h-12 text-amber-400 mb-2" />
@@ -109,8 +150,7 @@ export function SceneCompositorCanvas({
             STANDBY SCENE ACTIVE
           </div>
           <p className="text-xs text-slate-400 max-w-md mt-1">
-            Kamera tetap aktif di background. Unggah video/gambar standby pada source scene ini
-            atau klik Resume Main Scene.
+            Kamera tetap aktif di background. Klik Resume untuk kembali ke scene utama.
           </p>
         </div>
       )}
@@ -118,10 +158,10 @@ export function SceneCompositorCanvas({
       {/* Render All Visible Layers in Z-Order */}
       {sortedSources.map((src) => {
         const isSelected = interactive && selectedSourceId === src.id;
-        const leftPct = (src.x / CANVAS_W) * 100;
-        const topPct = (src.y / CANVAS_H) * 100;
-        const widthPct = (src.width / CANVAS_W) * 100;
-        const heightPct = (src.height / CANVAS_H) * 100;
+        const leftPct = (src.x / canvasW) * 100;
+        const topPct = (src.y / canvasH) * 100;
+        const widthPct = (src.width / canvasW) * 100;
+        const heightPct = (src.height / canvasH) * 100;
 
         const boundCamId = src.deviceId || videoDevices[0]?.deviceId;
         const camCfg = boundCamId ? cameraConfigs[boundCamId] : undefined;
@@ -153,7 +193,7 @@ export function SceneCompositorCanvas({
                   : ""
             }`}
           >
-            {/* CAMERA LAYER (GPU Processed) */}
+            {/* CAMERA LAYER */}
             {src.kind === "camera" &&
               (boundCamId && camCfg?.active ? (
                 <ProcessedCameraCanvas
@@ -216,7 +256,7 @@ export function SceneCompositorCanvas({
                 !scene.isStandby && (
                   <div className="w-full h-full bg-slate-900/80 border border-dashed border-slate-600 flex flex-col items-center justify-center text-[11px] text-slate-400">
                     <Film className="w-6 h-6 mb-1 text-amber-400" />
-                    {src.name} (Unggah Video)
+                    {src.name}
                   </div>
                 )
               ))}
@@ -272,18 +312,55 @@ export function SceneCompositorCanvas({
               </div>
             )}
 
-            {/* Selected Layer Tag + Resize Handle */}
+            {/* Selected Layer Tag + Fit-to-Canvas Button + 4-Corner Resize Handles */}
             {isSelected && (
               <>
-                <div className="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-indigo-600 text-[9px] font-bold text-white whitespace-nowrap pointer-events-none">
-                  {src.name} ({src.width}×{src.height})
+                <div
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="absolute -top-6 left-0 flex items-center gap-1 z-30"
+                >
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-600 text-[9px] font-bold text-white whitespace-nowrap">
+                    {src.name} ({src.width}×{src.height})
+                  </span>
+                  {!src.locked && (
+                    <button
+                      type="button"
+                      title="Fit Full Canvas"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updateSourceTransform(scene.id, src.id, {
+                          x: 0,
+                          y: 0,
+                          width: canvasW,
+                          height: canvasH,
+                        });
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-slate-900/90 hover:bg-indigo-600 text-[9px] font-bold text-slate-200 border border-white/20 inline-flex items-center gap-0.5"
+                    >
+                      <Maximize2 className="w-2.5 h-2.5" /> Fit
+                    </button>
+                  )}
                 </div>
+
                 {!src.locked && (
-                  <div
-                    onPointerDown={(e) => startDrag(e, src, "resize")}
-                    title="Tarik untuk ubah ukuran layer"
-                    className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-sm bg-white border-2 border-indigo-600 cursor-nwse-resize z-30 shadow"
-                  />
+                  <>
+                    <div
+                      onPointerDown={(e) => startDrag(e, src, "nw")}
+                      className="absolute -top-1.5 -left-1.5 w-3 h-3 rounded-sm bg-white border-2 border-indigo-600 cursor-nwse-resize z-30 shadow"
+                    />
+                    <div
+                      onPointerDown={(e) => startDrag(e, src, "ne")}
+                      className="absolute -top-1.5 -right-1.5 w-3 h-3 rounded-sm bg-white border-2 border-indigo-600 cursor-nesw-resize z-30 shadow"
+                    />
+                    <div
+                      onPointerDown={(e) => startDrag(e, src, "sw")}
+                      className="absolute -bottom-1.5 -left-1.5 w-3 h-3 rounded-sm bg-white border-2 border-indigo-600 cursor-nesw-resize z-30 shadow"
+                    />
+                    <div
+                      onPointerDown={(e) => startDrag(e, src, "se")}
+                      className="absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-sm bg-white border-2 border-indigo-600 cursor-nwse-resize z-30 shadow"
+                    />
+                  </>
                 )}
               </>
             )}

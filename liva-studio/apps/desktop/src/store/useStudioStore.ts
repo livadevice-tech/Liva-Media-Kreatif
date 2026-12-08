@@ -12,6 +12,7 @@ import type {
   HardwareVideoDevice,
   LiveChatMessage,
   LocalEngineTelemetry,
+  OutputCanvasSettings,
   PlatformAccountConnection,
   SavedFilterPreset,
   SceneSource,
@@ -177,6 +178,10 @@ interface StudioState {
   stopCameraDevice: (deviceId: string) => void;
   bindSourceCamera: (sceneId: string, sourceId: string, deviceId: string) => void;
 
+  // Custom Canvas Output Settings (Resolution, FPS, Bitrate, Encoder)
+  outputSettings: OutputCanvasSettings;
+  updateOutputSettings: (patch: Partial<OutputCanvasSettings>) => void;
+
   // Phase 4: Real Interactive Scene Compositor
   scenes: StudioScene[];
   activeSceneId: string;
@@ -227,6 +232,9 @@ interface StudioState {
 
   // Phase 3: Real WebAudio Mixer Channels
   audioChannels: AudioChannel[];
+  addAudioChannel: (name: string, deviceId?: string, deviceLabel?: string) => Promise<void>;
+  addAudioMediaChannel: (name: string, objectUrl: string) => Promise<void>;
+  removeAudioChannel: (channelId: string) => void;
   bindAndStartAudioChannel: (
     channelId: string,
     deviceId: string,
@@ -256,6 +264,7 @@ interface StudioState {
   stopAllOutputs: () => Promise<void>;
   applyOutputTelemetry: (event: OutputTelemetryEvent) => void;
   setRecordingFormat: (format: "mkv" | "webm") => void;
+  chooseRecordingsFolder: () => Promise<void>;
   refreshRecordings: () => Promise<void>;
   deleteRecordingFile: (filePath: string) => Promise<void>;
 
@@ -452,6 +461,23 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       );
       savePersistedScenes(next);
       return { scenes: next };
+    }),
+
+  // ==================== CUSTOM OUTPUT SETTINGS ====================
+  outputSettings: {
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    bitrateKbps: 4500,
+    encoder: "NVENC",
+  },
+  updateOutputSettings: (patch) =>
+    set((state) => {
+      const next = { ...state.outputSettings, ...patch };
+      return {
+        outputSettings: next,
+        telemetry: { ...state.telemetry, targetFps: next.fps },
+      };
     }),
 
   // ==================== INTERACTIVE SCENE COMPOSITOR (PHASE 4) ====================
@@ -813,6 +839,63 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   // ==================== REAL AUDIO MIXER ====================
   audioChannels: INITIAL_AUDIO_CHANNELS,
 
+  addAudioChannel: async (name, deviceId, deviceLabel) => {
+    const id = `aud-${Date.now()}`;
+    const newCh: AudioChannel = {
+      id,
+      name: name.trim() || "Audio Input",
+      deviceId,
+      deviceLabel: deviceLabel || "Pilih perangkat audio",
+      isHardwareBound: Boolean(deviceId),
+      active: false,
+      volume: 80,
+      muted: false,
+      monitoring: false,
+      noiseSuppression: true,
+      echoCancellation: true,
+      delayMs: 0,
+      levelDb: -60,
+    };
+    set((state) => ({ audioChannels: [...state.audioChannels, newCh] }));
+    if (deviceId && deviceLabel) {
+      await get().bindAndStartAudioChannel(id, deviceId, deviceLabel);
+    }
+  },
+
+  addAudioMediaChannel: async (name, objectUrl) => {
+    const id = `aud-bgm-${Date.now()}`;
+    const newCh: AudioChannel = {
+      id,
+      name: name.trim() || "BGM / Media Audio",
+      deviceLabel: "Local Audio File (Loop)",
+      isHardwareBound: true,
+      active: true,
+      volume: 45,
+      muted: false,
+      monitoring: true,
+      noiseSuppression: false,
+      echoCancellation: false,
+      delayMs: 0,
+      levelDb: -60,
+    };
+    set((state) => ({ audioChannels: [...state.audioChannels, newCh] }));
+    await mediaDeviceService.startAudioMediaFile({
+      channelId: id,
+      objectUrl,
+      volume: newCh.volume,
+      muted: false,
+      delayMs: 0,
+      monitoring: true,
+    });
+  },
+
+  removeAudioChannel: (channelId) => {
+    mediaDeviceService.stopAudioChannel(channelId);
+    set((state) => ({
+      audioChannels: state.audioChannels.filter((c) => c.id !== channelId),
+    }));
+  },
+
   bindAndStartAudioChannel: async (channelId, deviceId, deviceLabel) => {
     const channel = get().audioChannels.find((c) => c.id === channelId);
     if (!channel) return;
@@ -1083,6 +1166,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }),
 
   setRecordingFormat: (recordingFormat) => set({ recordingFormat }),
+
+  chooseRecordingsFolder: async () => {
+    const res = await window.livaStudio?.chooseRecordingsFolder();
+    if (res?.ok && res.dir) {
+      set((state) => ({
+        engineCapabilities: state.engineCapabilities
+          ? { ...state.engineCapabilities, recordingsDir: res.dir! }
+          : state.engineCapabilities,
+      }));
+      await get().refreshRecordings();
+    }
+  },
 
   refreshRecordings: async () => {
     const list = (await window.livaStudio?.listRecordings()) || [];
