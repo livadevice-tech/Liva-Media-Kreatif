@@ -6977,8 +6977,9 @@ export default function App() {
 
                     const IconComponent = item.icon;
                     const isActive = operatorTab === item.tabId;
+                    const isLivaStudioItem = item.tabId === "liva_studio_app";
 
-                    return (
+                    const navButton = (
                       <button
                         key={item.tabId}
                         data-sidebar-tab={item.tabId}
@@ -7009,7 +7010,11 @@ export default function App() {
                           }
                         }}
                         className={`w-full flex items-center ${
-                          isSidebarVisible ? "justify-between px-2.5 py-[7px]" : "justify-center p-2.5"
+                          isSidebarVisible
+                            ? isLivaStudioItem
+                              ? "justify-between pl-2.5 pr-9 py-[7px]"
+                              : "justify-between px-2.5 py-[7px]"
+                            : "justify-center p-2.5"
                         } rounded-xl text-[12px] transition-all duration-150 relative group cursor-pointer border-0 text-left overflow-hidden ${
                           isActive
                             ? "bg-gradient-to-r from-indigo-600 via-purple-600 to-blue-600 text-white shadow-sm shadow-indigo-500/20"
@@ -7067,6 +7072,29 @@ export default function App() {
                         )}
                       </button>
                     );
+
+                    if (isLivaStudioItem && isSidebarVisible) {
+                      return (
+                        <div key={item.tabId} className="relative flex items-center">
+                          {navButton}
+                          <a
+                            href="https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/liva-studio-latest/Liva-Studio-Setup.exe"
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Download Liva Studio Installer Windows (.exe)"
+                            className={`absolute right-1.5 z-20 p-1.5 rounded-lg transition-colors ${
+                              isActive
+                                ? "text-white/90 hover:text-white hover:bg-white/20"
+                                : "text-indigo-600 hover:bg-indigo-100/90"
+                            }`}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+                      );
+                    }
+
+                    return navButton;
                   })}
                 </nav>
               </div>
@@ -10721,6 +10749,8 @@ export default function App() {
                                 <div className="text-xl font-black text-slate-900 tracking-tight flex items-baseline gap-1.5">
                                   {totalBrandList.length}{" "}
                                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-sans">
+                                    Brand
+                                  </span>
                                 </div>
                                 {totalBrandList.length > 0 ? (
                                   <span
