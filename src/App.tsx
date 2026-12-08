@@ -166,6 +166,7 @@ import { CheckoutDetailModal } from "./components/admin/CheckoutDetailModal";
 import { EditAttendanceLogModal } from "./components/admin/EditAttendanceLogModal";
 import { HostMonitoringPanel } from "./components/admin/HostMonitoringPanel";
 import { LiveOperationsPanel } from "./components/admin/LiveOperationsPanel";
+import { LivaStudioAppPanel } from "./components/admin/LivaStudioAppPanel";
 import {
   CHECKOUT_CONFIG_SETTING_KEY,
   DEFAULT_CHECKOUT_FORM_CONFIG,
@@ -10720,8 +10721,6 @@ export default function App() {
                                 <div className="text-xl font-black text-slate-900 tracking-tight flex items-baseline gap-1.5">
                                   {totalBrandList.length}{" "}
                                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-sans">
-                                    Brand
-                                  </span>
                                 </div>
                                 {totalBrandList.length > 0 ? (
                                   <span
@@ -14666,6 +14665,8 @@ export default function App() {
                     canEdit={canEditTab("live_operations")}
                   />
                 )}
+                {/* ==================== LIVA STUDIO APP ==================== */}
+                {operatorTab === "liva_studio_app" && <LivaStudioAppPanel />}
                 {/* ==================== MONITORING HOST (PERFORMANCE & KEDISIPLINAN) ==================== */}
                 {operatorTab === "evaluasi_sp" && (
                   <HostMonitoringPanel

@@ -1,0 +1,99 @@
+name: Build Liva Studio Desktop App
+
+on:
+  push:
+    branches:
+      - feature/mysql-migration
+      - main
+    paths:
+      - "liva-studio/**"
+      - ".github/workflows/build-liva-studio.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows
+            os: windows-latest
+            cmd: npm run build:win
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        working-directory: liva-studio/apps/desktop
+        run: npm install
+
+      - name: Typecheck desktop app
+        working-directory: liva-studio/apps/desktop
+        run: npm run typecheck
+
+      - name: Build Windows Installer & Portable
+        working-directory: liva-studio/apps/desktop
+        run: ${{ matrix.cmd }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: liva-studio-${{ matrix.label }}
+          path: |
+            liva-studio/apps/desktop/release/*.exe
+            liva-studio/apps/desktop/release/*.blockmap
+            liva-studio/apps/desktop/release/latest*.yml
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release (liva-studio-latest)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Read app version
+        id: pkg
+        run: |
+          VER=$(node -p "require('./liva-studio/apps/desktop/package.json').version")
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: liva-studio-latest
+          name: Liva Studio Desktop v${{ steps.pkg.outputs.version }}
+          make_latest: false
+          body: |
+            Installer resmi **Liva Studio v${{ steps.pkg.outputs.version }}** — Aplikasi Desktop Broadcast Live Commerce (Shopee Live & TikTok Live) milik Liva Agency.
+
+            - **Windows Installer (Auto-Update Aktif)**: `Liva-Studio-Setup.exe`
+            - **Windows Portable (tanpa install)**: `Liva-Studio-Portable.exe`
+
+            > Installer NSIS mendukung **Auto-Update otomatis** dari channel `liva-studio-latest` (sama seperti Liva LiveWatch).
+          draft: false
+          prerelease: false
+          files: |
+            release-assets/*.exe
+            release-assets/*.blockmap
+            release-assets/latest*.yml

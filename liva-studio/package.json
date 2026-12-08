@@ -1,0 +1,12 @@
+{
+  "name": "liva-studio-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Liva Studio — Professional Custom Desktop Live Streaming Suite for Live Commerce",
+  "scripts": {
+    "dev:desktop": "npm --prefix apps/desktop run dev",
+    "build:desktop": "npm --prefix apps/desktop run build",
+    "build:win": "npm --prefix apps/desktop run build:win",
+    "typecheck:desktop": "npm --prefix apps/desktop run typecheck"
+  }
+}
