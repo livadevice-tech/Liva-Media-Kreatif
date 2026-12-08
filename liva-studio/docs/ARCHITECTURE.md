@@ -116,11 +116,11 @@ Liva Studio adopts the same zero-friction auto-update standard proven in **Liva 
 | **Phase 4** | Real interactive scene compositor (drag/resize layers, z-order, transitions, JSON presets) | **Completed** |
 | **Phase 5** | Real-time GPU WebGL chroma key (green screen, spill reduction, image/video/blur backdrop) | **Completed** |
 | **Phase 6** | Real-time GPU camera beauty filters, 7 color presets, manual grading & custom presets | **Completed** |
-| **Phase 7** | Custom C++ / GStreamer / FFmpeg streaming engine + local named-pipe IPC | **Next** |
-| **Phase 8** | Multi-streaming engine (independent Shopee, TikTok, Custom RTMP queues + reconnect) | Pending |
-| **Phase 9** | Pause, Resume & Standby frame generator (continuous timestamps without RTMP drop) | Pending |
-| **Phase 10** | Local recording manager (MP4/MKV, split files, replay/export) | Pending |
-| **Phase 11** | Backend API (Fastify + MySQL + WebSocket) & multi-tenant SaaS workspaces | Pending |
+| **Phase 7** | Streaming engine supervisor (FFmpeg hardware encoders NVENC/AMF/QSV/VideoToolbox + IPC) | **Completed** |
+| **Phase 8** | Multi-streaming engine (independent Shopee, TikTok, Custom RTMP queues + auto-reconnect) | **Completed** |
+| **Phase 9** | Pause, Resume & Standby continuous frame generator (valid timestamps without RTMP drop) | **Completed** |
+| **Phase 10** | Local recording manager (crash-safe MKV/WebM, folder/play/delete management) | **Completed** |
+| **Phase 11** | Backend API (Fastify + MySQL + WebSocket) & multi-tenant SaaS workspaces | **Next** |
 | **Phase 12** | Platform Account Center (Official Shopee Auth & TikTok OAuth 2.0) | Pending |
 | **Phase 13** | Live Chat Monitor (authorized platform chat relays, pinning, moderation) | Pending |
 | **Phase 14** | Live Analytics & Performance Monitoring (engine telemetry + authorized platform stats) | Pending |

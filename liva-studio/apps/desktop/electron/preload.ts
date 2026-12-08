@@ -1,4 +1,10 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type {
+  EngineCapabilities,
+  OutputTelemetryEvent,
+  RecordingFileEntry,
+  StartOutputRequest,
+} from "./streamingEngine";
 
 export interface LivaStudioAppInfo {
   name: string;
@@ -48,6 +54,48 @@ const livaStudioBridge = {
       ipcRenderer.removeListener("liva-studio:update-status", listener);
     };
   },
+
+  // Streaming Engine & Multi-RTMP IPC (Phase 7-9)
+  getEngineCapabilities: (): Promise<EngineCapabilities | null> =>
+    ipcRenderer.invoke("liva-studio:engine-capabilities"),
+  startOutput: (req: StartOutputRequest): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke("liva-studio:engine-start-output", req),
+  stopOutput: (destinationId: string): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke("liva-studio:engine-stop-output", destinationId),
+  stopAllOutputs: (): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke("liva-studio:engine-stop-all"),
+  pushMediaChunk: (chunk: Uint8Array): void => {
+    ipcRenderer.send("liva-studio:engine-push-chunk", chunk);
+  },
+  onOutputTelemetry: (callback: (payload: OutputTelemetryEvent) => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: OutputTelemetryEvent
+    ) => callback(payload);
+    ipcRenderer.on("liva-studio:output-telemetry", listener);
+    return () => {
+      ipcRenderer.removeListener("liva-studio:output-telemetry", listener);
+    };
+  },
+
+  // Local Recording Manager IPC (Phase 10)
+  startRecording: (
+    format: "mkv" | "webm" = "mkv"
+  ): Promise<{ ok: boolean; filePath?: string; error?: string }> =>
+    ipcRenderer.invoke("liva-studio:recording-start", format),
+  stopRecording: (): Promise<{
+    ok: boolean;
+    filePath?: string;
+    durationSec?: number;
+  }> => ipcRenderer.invoke("liva-studio:recording-stop"),
+  listRecordings: (): Promise<RecordingFileEntry[]> =>
+    ipcRenderer.invoke("liva-studio:recording-list"),
+  deleteRecording: (filePath: string): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke("liva-studio:recording-delete", filePath),
+  openRecordingsFolder: (): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke("liva-studio:recording-open-folder"),
+  openRecordingFile: (filePath: string): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke("liva-studio:recording-open-file", filePath),
 };
 
 contextBridge.exposeInMainWorld("livaStudio", livaStudioBridge);

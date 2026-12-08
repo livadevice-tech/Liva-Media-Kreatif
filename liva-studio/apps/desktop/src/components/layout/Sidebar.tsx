@@ -35,7 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "live-analytics", label: "Live Analytics", icon: BarChart3 },
   { id: "account-center", label: "Account Center", icon: UserCheck },
   { id: "brand-workspace", label: "Brand Workspace", icon: Briefcase, badge: "P11" },
-  { id: "recording-manager", label: "Recording Manager", icon: Film, badge: "P10" },
+  { id: "recording-manager", label: "Recording Manager", icon: Film },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -43,6 +43,7 @@ export function Sidebar() {
   const activeNav = useStudioStore((s) => s.activeNav);
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
   const appInfo = useStudioStore((s) => s.appInfo);
+  const engineConnected = useStudioStore((s) => s.telemetry.engineConnected);
 
   return (
     <aside className="w-60 shrink-0 bg-[#0d1018] border-r border-[#202636] flex flex-col select-none">
@@ -105,9 +106,17 @@ export function Sidebar() {
       <div className="p-3 border-t border-[#202636] bg-[#0a0c13]">
         <div className="flex items-center justify-between text-[11px]">
           <span className="text-slate-500">Engine</span>
-          <span className="inline-flex items-center gap-1.5 text-amber-400 font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-            Shell Mode
+          <span
+            className={`inline-flex items-center gap-1.5 font-medium ${
+              engineConnected ? "text-emerald-400" : "text-amber-400"
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                engineConnected ? "bg-emerald-400" : "bg-amber-400"
+              }`}
+            />
+            {engineConnected ? "FFmpeg Ready" : "FFmpeg Missing"}
           </span>
         </div>
         <div className="flex items-center justify-between text-[11px] mt-1.5">

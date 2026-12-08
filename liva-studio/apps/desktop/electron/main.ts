@@ -1,6 +1,11 @@
 import { app, BrowserWindow, ipcMain, shell } from "electron";
 import path from "path";
 import os from "os";
+import {
+  LivaStreamingEngine,
+  type OutputTelemetryEvent,
+  type StartOutputRequest,
+} from "./streamingEngine";
 
 type UpdateStatusPayload = {
   state:
@@ -31,6 +36,13 @@ const RELEASE_FEED_URL =
 
 let mainWindow: BrowserWindow | null = null;
 let lastUpdateStatus: UpdateStatusPayload = { state: "idle", version: app.getVersion() };
+let streamingEngine: LivaStreamingEngine | null = null;
+
+function emitOutputTelemetry(payload: OutputTelemetryEvent) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("liva-studio:output-telemetry", payload);
+  }
+}
 
 function emitUpdateStatus(payload: UpdateStatusPayload) {
   lastUpdateStatus = payload;
@@ -156,6 +168,7 @@ function setupAutoUpdater() {
 }
 
 app.whenReady().then(() => {
+  streamingEngine = new LivaStreamingEngine(emitOutputTelemetry);
   createMainWindow();
   setupAutoUpdater();
 
@@ -167,6 +180,7 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
+  streamingEngine?.shutdown();
   if (process.platform !== "darwin") {
     app.quit();
   }
@@ -224,5 +238,65 @@ ipcMain.handle("liva-studio:open-release-page", () => {
   shell.openExternal(
     "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/tag/liva-studio-latest"
   );
+  return { ok: true };
+});
+
+// ==================== STREAMING ENGINE & RECORDING IPC ====================
+
+ipcMain.handle("liva-studio:engine-capabilities", async () => {
+  if (!streamingEngine) return null;
+  return streamingEngine.detectCapabilities();
+});
+
+ipcMain.handle(
+  "liva-studio:engine-start-output",
+  async (_event, req: StartOutputRequest) => {
+    if (!streamingEngine) return { ok: false, error: "Engine belum siap." };
+    return streamingEngine.startOutput(req);
+  }
+);
+
+ipcMain.handle("liva-studio:engine-stop-output", (_event, destinationId: string) => {
+  if (!streamingEngine) return { ok: true };
+  return streamingEngine.stopOutput(destinationId);
+});
+
+ipcMain.handle("liva-studio:engine-stop-all", () => {
+  if (!streamingEngine) return { ok: true };
+  return streamingEngine.stopAllOutputs();
+});
+
+ipcMain.on("liva-studio:engine-push-chunk", (_event, chunk: Uint8Array) => {
+  if (!streamingEngine || !chunk) return;
+  streamingEngine.pushMediaChunk(Buffer.from(chunk));
+});
+
+ipcMain.handle("liva-studio:recording-start", (_event, format: "mkv" | "webm" = "mkv") => {
+  if (!streamingEngine) return { ok: false, error: "Engine belum siap." };
+  return streamingEngine.startRecording(format);
+});
+
+ipcMain.handle("liva-studio:recording-stop", () => {
+  if (!streamingEngine) return { ok: true };
+  return streamingEngine.stopRecording();
+});
+
+ipcMain.handle("liva-studio:recording-list", () => {
+  if (!streamingEngine) return [];
+  return streamingEngine.listRecordings();
+});
+
+ipcMain.handle("liva-studio:recording-delete", (_event, filePath: string) => {
+  if (!streamingEngine) return { ok: false, error: "Engine belum siap." };
+  return streamingEngine.deleteRecording(filePath);
+});
+
+ipcMain.handle("liva-studio:recording-open-folder", () => {
+  streamingEngine?.openRecordingsFolder();
+  return { ok: true };
+});
+
+ipcMain.handle("liva-studio:recording-open-file", (_event, filePath: string) => {
+  streamingEngine?.openRecordingFile(filePath);
   return { ok: true };
 });

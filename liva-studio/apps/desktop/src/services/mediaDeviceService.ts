@@ -34,16 +34,30 @@ class MediaDeviceService {
   private videoStreams = new Map<string, ActiveCameraEntry>();
   private audioGraphs = new Map<string, ActiveAudioNodeGraph>();
   private audioContext: AudioContext | null = null;
+  private mixBus: MediaStreamAudioDestinationNode | null = null;
   private videoListeners = new Set<() => void>();
 
   private getAudioContext(): AudioContext {
     if (!this.audioContext) {
       this.audioContext = new AudioContext({ sampleRate: 48000 });
+      this.mixBus = this.audioContext.createMediaStreamDestination();
+      // Attach silent keep-alive source so RTMP/MKV always receives continuous audio clock
+      const osc = this.audioContext.createOscillator();
+      const silentGain = this.audioContext.createGain();
+      silentGain.gain.value = 0.00001;
+      osc.connect(silentGain);
+      silentGain.connect(this.mixBus);
+      osc.start();
     }
     if (this.audioContext.state === "suspended") {
       this.audioContext.resume().catch(() => {});
     }
     return this.audioContext;
+  }
+
+  getMixedAudioStream(): MediaStream {
+    this.getAudioContext();
+    return this.mixBus!.stream;
   }
 
   onVideoStreamsChanged(listener: () => void): () => void {
@@ -191,6 +205,9 @@ class MediaDeviceService {
     source.connect(delay);
     delay.connect(gain);
     gain.connect(analyser);
+    if (this.mixBus) {
+      gain.connect(this.mixBus);
+    }
 
     if (params.monitoring) {
       gain.connect(ctx.destination);

@@ -30,6 +30,12 @@ import {
   MOCK_SCENES,
 } from "../mocks/studioMockData";
 import { mediaDeviceService } from "../services/mediaDeviceService";
+import { programOutputBridge } from "../services/programOutputBridge";
+import type {
+  EngineCapabilities,
+  OutputTelemetryEvent,
+  RecordingFileEntry,
+} from "../../electron/streamingEngine";
 
 export interface AppRuntimeInfo {
   name: string;
@@ -229,8 +235,26 @@ interface StudioState {
   toggleAudioNoiseSuppression: (channelId: string) => Promise<void>;
   setAudioDelayMs: (channelId: string, delayMs: number) => void;
 
-  // Stream destinations & isolated mocks
+  // Phase 7-10: Multi-RTMP Engine & Local Recording
+  engineCapabilities: EngineCapabilities | null;
+  recordings: RecordingFileEntry[];
+  activeRecordingPath: string | null;
+  recordingFormat: "mkv" | "webm";
+  recordingError: string | null;
   destinations: StreamDestination[];
+  loadEngineCapabilities: () => Promise<void>;
+  addDestination: (dest: Omit<StreamDestination, "id" | "status" | "uptimeSec" | "droppedFrames" | "currentBitrateKbps">) => void;
+  updateDestination: (id: string, patch: Partial<StreamDestination>) => void;
+  removeDestination: (id: string) => void;
+  startDestinationOutput: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  stopDestinationOutput: (id: string) => Promise<void>;
+  startAllOutputs: () => Promise<void>;
+  stopAllOutputs: () => Promise<void>;
+  applyOutputTelemetry: (event: OutputTelemetryEvent) => void;
+  setRecordingFormat: (format: "mkv" | "webm") => void;
+  refreshRecordings: () => Promise<void>;
+  deleteRecordingFile: (filePath: string) => Promise<void>;
+
   accounts: PlatformAccountConnection[];
   chatMessages: LiveChatMessage[];
   togglePinChat: (id: string) => void;
@@ -671,7 +695,43 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return { isStandbyActive: false, activeSceneId: primaryScene.id };
     }),
 
-  toggleRecording: () => set((state) => ({ isRecording: !state.isRecording })),
+  toggleRecording: () => {
+    const state = get();
+    const api = window.livaStudio;
+    if (!state.isRecording) {
+      if (!api) {
+        set({
+          isRecording: false,
+          recordingError: "Rekaman lokal hanya tersedia pada aplikasi Desktop Electron.",
+        });
+        return;
+      }
+      api
+        .startRecording(state.recordingFormat)
+        .then((res) => {
+          if (res.ok) {
+            programOutputBridge.ensureRunning();
+            set({
+              isRecording: true,
+              activeRecordingPath: res.filePath || null,
+              recordingError: null,
+            });
+          } else {
+            set({ recordingError: res.error || "Gagal memulai rekaman." });
+          }
+        })
+        .catch(() => set({ recordingError: "Gagal memulai rekaman." }));
+    } else {
+      api
+        ?.stopRecording()
+        .then(() => {
+          set({ isRecording: false, activeRecordingPath: null });
+          programOutputBridge.stopIfIdle();
+          get().refreshRecordings();
+        })
+        .catch(() => set({ isRecording: false }));
+    }
+  },
 
   // ==================== CHROMA KEY, BEAUTY & COLOR (PHASE 5 & 6) ====================
   videoEffects: DEFAULT_VIDEO_EFFECTS,
@@ -843,7 +903,178 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
   },
 
+  // ==================== MULTI-RTMP & RECORDING ENGINE (PHASE 7-10) ====================
+  engineCapabilities: null,
+  recordings: [],
+  activeRecordingPath: null,
+  recordingFormat: "mkv",
+  recordingError: null,
   destinations: MOCK_DESTINATIONS,
+
+  loadEngineCapabilities: async () => {
+    const caps = await window.livaStudio?.getEngineCapabilities();
+    if (!caps) return;
+    set((state) => ({
+      engineCapabilities: caps,
+      telemetry: {
+        ...state.telemetry,
+        engineConnected: caps.ffmpegAvailable,
+        engineMode: caps.ffmpegAvailable ? "native_gstreamer" : "mock_shell",
+        encoderName: caps.ffmpegAvailable
+          ? `${caps.availableEncoders.join(", ") || "libx264"} (${caps.ffmpegVersion.slice(0, 32)})`
+          : "FFmpeg belum terpasang di sistem",
+      },
+    }));
+  },
+
+  addDestination: (dest) =>
+    set((state) => ({
+      destinations: [
+        ...state.destinations,
+        {
+          ...dest,
+          id: `dest-${Date.now()}`,
+          status: "offline",
+          uptimeSec: 0,
+          droppedFrames: 0,
+          currentBitrateKbps: 0,
+        },
+      ],
+    })),
+
+  updateDestination: (id, patch) =>
+    set((state) => ({
+      destinations: state.destinations.map((d) => (d.id === id ? { ...d, ...patch } : d)),
+    })),
+
+  removeDestination: (id) => {
+    window.livaStudio?.stopOutput(id);
+    set((state) => ({
+      destinations: state.destinations.filter((d) => d.id !== id),
+    }));
+    programOutputBridge.stopIfIdle();
+  },
+
+  startDestinationOutput: async (id) => {
+    const dest = get().destinations.find((d) => d.id === id);
+    if (!dest) return { ok: false, error: "Destination tidak ditemukan." };
+    if (!window.livaStudio) {
+      return { ok: false, error: "Streaming Engine hanya berjalan di Electron Desktop." };
+    }
+    const key = dest.streamKeyPlain?.trim() || "";
+    if (!key) {
+      const msg = "Masukkan Stream Key asli terlebih dahulu (klik Edit pada output ini).";
+      set((state) => ({
+        destinations: state.destinations.map((d) =>
+          d.id === id ? { ...d, lastError: msg } : d
+        ),
+      }));
+      return { ok: false, error: msg };
+    }
+
+    programOutputBridge.ensureRunning();
+    const res = await window.livaStudio.startOutput({
+      destinationId: dest.id,
+      platform: dest.platform,
+      label: dest.label,
+      rtmpUrl: dest.rtmpUrl,
+      streamKey: key,
+      resolution: dest.resolution,
+      fps: dest.fps,
+      bitrateKbps: dest.bitrateKbps,
+      encoder: dest.encoder,
+    });
+    if (!res.ok) {
+      set((state) => ({
+        destinations: state.destinations.map((d) =>
+          d.id === id ? { ...d, status: "error", lastError: res.error } : d
+        ),
+      }));
+      programOutputBridge.stopIfIdle();
+    }
+    return res;
+  },
+
+  stopDestinationOutput: async (id) => {
+    await window.livaStudio?.stopOutput(id);
+    set((state) => ({
+      destinations: state.destinations.map((d) =>
+        d.id === id
+          ? { ...d, status: "offline", uptimeSec: 0, currentBitrateKbps: 0, lastError: undefined }
+          : d
+      ),
+    }));
+    programOutputBridge.stopIfIdle();
+  },
+
+  startAllOutputs: async () => {
+    const dests = get().destinations;
+    for (const d of dests) {
+      if (d.status === "offline" || d.status === "error") {
+        await get().startDestinationOutput(d.id);
+      }
+    }
+  },
+
+  stopAllOutputs: async () => {
+    await window.livaStudio?.stopAllOutputs();
+    set((state) => ({
+      destinations: state.destinations.map((d) => ({
+        ...d,
+        status: "offline",
+        uptimeSec: 0,
+        currentBitrateKbps: 0,
+        lastError: undefined,
+      })),
+    }));
+    programOutputBridge.stopIfIdle();
+  },
+
+  applyOutputTelemetry: (event) =>
+    set((state) => {
+      const nextDestinations = state.destinations.map((d) =>
+        d.id === event.destinationId
+          ? {
+              ...d,
+              status: state.isStandbyActive && event.status === "live" ? "standby" : event.status,
+              uptimeSec: event.uptimeSec,
+              droppedFrames: event.droppedFrames,
+              currentBitrateKbps: event.bitrateKbps,
+              lastError: event.error,
+            }
+          : d
+      );
+      const activeOutputs = nextDestinations.filter(
+        (d) => d.status === "live" || d.status === "standby"
+      );
+      const totalBitrateKbps = activeOutputs.reduce(
+        (sum, d) => sum + d.currentBitrateKbps,
+        0
+      );
+      const totalDropped = nextDestinations.reduce((sum, d) => sum + d.droppedFrames, 0);
+      return {
+        destinations: nextDestinations,
+        telemetry: {
+          ...state.telemetry,
+          fps: event.fps || state.telemetry.fps,
+          totalBitrateKbps,
+          droppedFrames: totalDropped,
+        },
+      };
+    }),
+
+  setRecordingFormat: (recordingFormat) => set({ recordingFormat }),
+
+  refreshRecordings: async () => {
+    const list = (await window.livaStudio?.listRecordings()) || [];
+    set({ recordings: list });
+  },
+
+  deleteRecordingFile: async (filePath) => {
+    await window.livaStudio?.deleteRecording(filePath);
+    await get().refreshRecordings();
+  },
+
   accounts: MOCK_PLATFORM_ACCOUNTS,
 
   chatMessages: MOCK_CHAT_MESSAGES,

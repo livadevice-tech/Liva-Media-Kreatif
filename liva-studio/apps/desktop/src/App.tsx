@@ -7,6 +7,7 @@ import { LiveStudioPage } from "./pages/LiveStudioPage";
 import { CameraDevicesPage } from "./pages/CameraDevicesPage";
 import { SceneManagerPage } from "./pages/SceneManagerPage";
 import { FiltersEffectsPage } from "./pages/FiltersEffectsPage";
+import { RecordingManagerPage } from "./pages/RecordingManagerPage";
 import { AccountCenterPage } from "./pages/AccountCenterPage";
 import { LiveChatPage } from "./pages/LiveChatPage";
 import { LiveAnalyticsPage } from "./pages/LiveAnalyticsPage";
@@ -19,6 +20,8 @@ export function App() {
   const setAppInfo = useStudioStore((s) => s.setAppInfo);
   const setUpdateStatus = useStudioStore((s) => s.setUpdateStatus);
   const scanHardwareDevices = useStudioStore((s) => s.scanHardwareDevices);
+  const loadEngineCapabilities = useStudioStore((s) => s.loadEngineCapabilities);
+  const applyOutputTelemetry = useStudioStore((s) => s.applyOutputTelemetry);
 
   useEffect(() => {
     scanHardwareDevices();
@@ -37,9 +40,14 @@ export function App() {
 
     api.getAppInfo().then(setAppInfo).catch(() => {});
     api.getUpdateStatus().then(setUpdateStatus).catch(() => {});
-    const unsubscribe = api.onUpdateStatus(setUpdateStatus);
-    return () => unsubscribe();
-  }, [setAppInfo, setUpdateStatus]);
+    loadEngineCapabilities().catch(() => {});
+    const unsubUpdate = api.onUpdateStatus(setUpdateStatus);
+    const unsubTelemetry = api.onOutputTelemetry(applyOutputTelemetry);
+    return () => {
+      unsubUpdate();
+      unsubTelemetry();
+    };
+  }, [setAppInfo, setUpdateStatus, loadEngineCapabilities, applyOutputTelemetry]);
 
   const renderPage = () => {
     switch (activeNav) {
@@ -88,18 +96,7 @@ export function App() {
           />
         );
       case "recording-manager":
-        return (
-          <PlannedModulePage
-            title="Recording Manager"
-            phase="Phase 10"
-            description="Perekaman sesi live lokal berformat MKV/MP4 menggunakan branch FFmpeg/GStreamer terpisah dari output RTMP."
-            deliverables={[
-              "Local recording MP4 / crash-safe MKV dengan remux otomatis",
-              "Daftar rekaman per sesi live, durasi, ukuran file, dan lokasi penyimpanan",
-              "Klip cepat highlight sesi live untuk konten short-form",
-            ]}
-          />
-        );
+        return <RecordingManagerPage />;
       default:
         return <LiveStudioPage />;
     }

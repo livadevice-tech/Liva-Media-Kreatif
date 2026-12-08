@@ -123,8 +123,8 @@ export function DashboardPage() {
                 title: "Phase 4–6 — Interactive Scene Compositor, GPU Chroma Key & Beauty/Color Filters",
               },
               {
-                done: false,
-                title: "Phase 7–9 — C++/GStreamer Streaming Engine, Multi-RTMP & Standby Generator",
+                done: true,
+                title: "Phase 7–10 — Multi-RTMP Engine (FFmpeg), Standby Continuous Output & Local Recording",
               },
             ].map((row) => (
               <div

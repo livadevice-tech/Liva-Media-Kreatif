@@ -1,6 +1,8 @@
+import { useState } from "react";
 import {
   AlertTriangle,
   Camera,
+  Edit2,
   Eye,
   EyeOff,
   Film,
@@ -12,13 +14,17 @@ import {
   MicOff,
   PauseCircle,
   Play,
+  Plus,
   Sparkles,
+  Square,
+  Trash2,
   Type,
   Unlock,
   Volume2,
   Waves,
+  X,
 } from "lucide-react";
-import type { SourceKind } from "@shared/types";
+import type { PlatformType, SourceKind, StreamDestination } from "@shared/types";
 import { useStudioStore } from "../store/useStudioStore";
 import { SceneCompositorCanvas } from "../components/compositor/SceneCompositorCanvas";
 import { AudioLevelMeter } from "../components/media/AudioLevelMeter";
@@ -56,6 +62,78 @@ export function LiveStudioPage() {
   const startCameraDevice = useStudioStore((s) => s.startCameraDevice);
   const toggleStandby = useStudioStore((s) => s.toggleStandby);
   const toggleRecording = useStudioStore((s) => s.toggleRecording);
+  const addDestination = useStudioStore((s) => s.addDestination);
+  const updateDestination = useStudioStore((s) => s.updateDestination);
+  const removeDestination = useStudioStore((s) => s.removeDestination);
+  const startDestinationOutput = useStudioStore((s) => s.startDestinationOutput);
+  const stopDestinationOutput = useStudioStore((s) => s.stopDestinationOutput);
+  const startAllOutputs = useStudioStore((s) => s.startAllOutputs);
+  const stopAllOutputs = useStudioStore((s) => s.stopAllOutputs);
+
+  const [editingDestId, setEditingDestId] = useState<string | "new" | null>(null);
+  const [formPlatform, setFormPlatform] = useState<PlatformType>("shopee");
+  const [formLabel, setFormLabel] = useState("");
+  const [formUrl, setFormUrl] = useState("");
+  const [formKey, setFormKey] = useState("");
+  const [formBitrate, setFormBitrate] = useState(4500);
+  const [formEncoder, setFormEncoder] =
+    useState<StreamDestination["encoder"]>("NVENC");
+
+  const openDestModal = (dest?: StreamDestination) => {
+    if (dest) {
+      setEditingDestId(dest.id);
+      setFormPlatform(dest.platform);
+      setFormLabel(dest.label);
+      setFormUrl(dest.rtmpUrl);
+      setFormKey(dest.streamKeyPlain || "");
+      setFormBitrate(dest.bitrateKbps);
+      setFormEncoder(dest.encoder);
+    } else {
+      setEditingDestId("new");
+      setFormPlatform("shopee");
+      setFormLabel("Custom RTMP Output");
+      setFormUrl("rtmps://livepush.shopee.co.id/live/");
+      setFormKey("");
+      setFormBitrate(4500);
+      setFormEncoder("NVENC");
+    }
+  };
+
+  const saveDestModal = () => {
+    const cleanKey = formKey.trim();
+    const masked =
+      cleanKey.length > 6
+        ? `${cleanKey.slice(0, 4)}••••••••${cleanKey.slice(-4)}`
+        : cleanKey
+          ? "••••••••"
+          : "Belum diisi";
+
+    if (editingDestId === "new") {
+      addDestination({
+        platform: formPlatform,
+        label: formLabel.trim() || "RTMP Destination",
+        rtmpUrl: formUrl.trim(),
+        streamKeyMasked: masked,
+        streamKeyPlain: cleanKey || undefined,
+        resolution: "1920x1080",
+        fps: 30,
+        bitrateKbps: formBitrate,
+        encoder: formEncoder,
+      });
+    } else if (editingDestId) {
+      updateDestination(editingDestId, {
+        platform: formPlatform,
+        label: formLabel.trim() || "RTMP Destination",
+        rtmpUrl: formUrl.trim(),
+        ...(cleanKey
+          ? { streamKeyMasked: masked, streamKeyPlain: cleanKey, lastError: undefined }
+          : {}),
+        bitrateKbps: formBitrate,
+        encoder: formEncoder,
+      });
+    }
+    setEditingDestId(null);
+  };
 
   const setAudioVolume = useStudioStore((s) => s.setAudioVolume);
   const toggleAudioMute = useStudioStore((s) => s.toggleAudioMute);
@@ -133,51 +211,130 @@ export function LiveStudioPage() {
 
         {/* Right Side: Multi-Stream Destinations & Master Controls */}
         <div className="w-full lg:w-80 shrink-0 bg-[#0e121c] border border-[#22293a] rounded-xl flex flex-col overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-[#202636] text-xs font-semibold text-white">
-            MULTI-STREAM OUTPUTS
+          <div className="px-4 py-2.5 border-b border-[#202636] flex items-center justify-between text-xs font-semibold text-white">
+            <span>MULTI-STREAM OUTPUTS</span>
+            <button
+              type="button"
+              onClick={() => openDestModal()}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 text-[10px] font-bold"
+            >
+              <Plus className="w-3 h-3" /> RTMP
+            </button>
           </div>
 
           <div className="p-3 space-y-2.5 flex-1 overflow-y-auto">
-            {destinations.map((dest) => (
-              <div
-                key={dest.id}
-                className="p-3 rounded-lg bg-[#141926] border border-[#242c40] space-y-2"
-              >
-                <div className="flex items-center justify-between">
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
-                      dest.platform === "shopee"
-                        ? "bg-orange-500/20 text-orange-300"
-                        : "bg-cyan-500/20 text-cyan-300"
-                    }`}
-                  >
-                    {dest.platform}
-                  </span>
-                  <span className="text-[10px] font-mono text-slate-400 uppercase">
-                    {dest.status}
-                  </span>
-                </div>
-                <div className="text-xs font-semibold text-white truncate">{dest.label}</div>
-                <div className="text-[11px] font-mono text-slate-500 flex items-center justify-between">
-                  <span>
-                    {dest.resolution} · {dest.fps}fps
-                  </span>
-                  <span>{dest.bitrateKbps} kbps</span>
-                </div>
-                <button
-                  type="button"
-                  disabled
-                  title="Tersedia setelah C++/GStreamer Streaming Engine terpasang (Phase 7-8)"
-                  className="w-full py-1.5 rounded-md bg-[#1d2436] text-slate-500 text-[11px] font-semibold cursor-not-allowed border border-[#29324a]"
+            {destinations.map((dest) => {
+              const isRunning =
+                dest.status === "live" ||
+                dest.status === "connecting" ||
+                dest.status === "reconnecting" ||
+                dest.status === "standby";
+              return (
+                <div
+                  key={dest.id}
+                  className="p-3 rounded-lg bg-[#141926] border border-[#242c40] space-y-2"
                 >
-                  Start Output (Phase 7 Engine)
-                </button>
-              </div>
-            ))}
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
+                        dest.platform === "shopee"
+                          ? "bg-orange-500/20 text-orange-300"
+                          : dest.platform === "tiktok"
+                            ? "bg-cyan-500/20 text-cyan-300"
+                            : "bg-violet-500/20 text-violet-300"
+                      }`}
+                    >
+                      {dest.platform}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <span
+                        className={`text-[10px] font-mono uppercase font-bold ${
+                          dest.status === "live"
+                            ? "text-emerald-400"
+                            : dest.status === "standby"
+                              ? "text-amber-400"
+                              : dest.status === "error"
+                                ? "text-rose-400"
+                                : "text-slate-400"
+                        }`}
+                      >
+                        {dest.status}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openDestModal(dest)}
+                        title="Edit RTMP URL & Stream Key"
+                        className="p-1 rounded hover:bg-white/10 text-slate-400 hover:text-white"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeDestination(dest.id)}
+                        title="Hapus output"
+                        className="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-xs font-semibold text-white truncate">{dest.label}</div>
+                  <div className="text-[10px] font-mono text-slate-500 flex items-center justify-between">
+                    <span>
+                      {dest.resolution} · {dest.fps}fps
+                    </span>
+                    <span>
+                      {isRunning
+                        ? `${dest.currentBitrateKbps} kbps · ${dest.uptimeSec}s`
+                        : `${dest.bitrateKbps} kbps · ${dest.encoder}`}
+                    </span>
+                  </div>
+                  {dest.lastError && (
+                    <div className="text-[10px] text-rose-300 bg-rose-500/10 border border-rose-500/25 rounded px-2 py-1 leading-snug">
+                      {dest.lastError}
+                    </div>
+                  )}
+                  {isRunning ? (
+                    <button
+                      type="button"
+                      onClick={() => stopDestinationOutput(dest.id)}
+                      className="w-full py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Square className="w-3 h-3 fill-current" /> Stop Output
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => startDestinationOutput(dest.id)}
+                      className="w-full py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Play className="w-3 h-3 fill-current" /> Start Output
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           {/* Master Broadcast Controls */}
           <div className="p-3 border-t border-[#202636] bg-[#0b0e16] space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => startAllOutputs()}
+                className="py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+              >
+                Start All
+              </button>
+              <button
+                type="button"
+                onClick={() => stopAllOutputs()}
+                className="py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/30 text-[11px] font-bold"
+              >
+                Stop All
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={toggleStandby}
@@ -212,10 +369,124 @@ export function LiveStudioPage() {
                   isRecording ? "bg-white animate-pulse" : "bg-rose-500"
                 }`}
               />
-              {isRecording ? "Stop Recording (UI Shell)" : "Start Recording (UI Shell)"}
+              {isRecording ? "Stop Local Recording" : "Start Local Recording"}
             </button>
           </div>
         </div>
+
+        {/* Add / Edit RTMP Destination Modal */}
+        {editingDestId && (
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-md bg-[#111520] border border-[#263047] rounded-2xl p-5 space-y-4 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-white">
+                  {editingDestId === "new"
+                    ? "Tambah RTMP Destination"
+                    : "Edit RTMP Destination"}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditingDestId(null)}
+                  className="p-1 rounded hover:bg-white/10 text-slate-400"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block text-slate-400 mb-1">Platform</label>
+                  <select
+                    value={formPlatform}
+                    onChange={(e) => setFormPlatform(e.target.value as PlatformType)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#0b0e16] border border-[#252e45] text-white"
+                  >
+                    <option value="shopee">Shopee Live</option>
+                    <option value="tiktok">TikTok Live</option>
+                    <option value="custom_rtmp">Custom RTMP</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">Nama Output</label>
+                  <input
+                    type="text"
+                    value={formLabel}
+                    onChange={(e) => setFormLabel(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#0b0e16] border border-[#252e45] text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">RTMP Server URL</label>
+                  <input
+                    type="text"
+                    value={formUrl}
+                    onChange={(e) => setFormUrl(e.target.value)}
+                    placeholder="rtmps://..."
+                    className="w-full px-3 py-2 rounded-lg bg-[#0b0e16] border border-[#252e45] text-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">
+                    Stream Key (Disembunyikan &amp; Tidak Dicatat di Log)
+                  </label>
+                  <input
+                    type="password"
+                    value={formKey}
+                    onChange={(e) => setFormKey(e.target.value)}
+                    placeholder="Masukkan Stream Key resmi..."
+                    className="w-full px-3 py-2 rounded-lg bg-[#0b0e16] border border-[#252e45] text-white font-mono"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-400 mb-1">Bitrate (kbps)</label>
+                    <input
+                      type="number"
+                      min={1500}
+                      max={10000}
+                      step={500}
+                      value={formBitrate}
+                      onChange={(e) => setFormBitrate(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-lg bg-[#0b0e16] border border-[#252e45] text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Encoder</label>
+                    <select
+                      value={formEncoder}
+                      onChange={(e) =>
+                        setFormEncoder(e.target.value as StreamDestination["encoder"])
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#0b0e16] border border-[#252e45] text-white"
+                    >
+                      <option value="NVENC">NVIDIA NVENC</option>
+                      <option value="AMD_AMF">AMD AMF</option>
+                      <option value="INTEL_QSV">Intel Quick Sync</option>
+                      <option value="X264_FALLBACK">Software x264</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingDestId(null)}
+                  className="px-3.5 py-2 rounded-lg bg-[#181f30] text-slate-300 text-xs font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={saveDestModal}
+                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
+                >
+                  Simpan Output
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bottom Broadcast Docks: Scenes | Sources | Real Audio Mixer */}

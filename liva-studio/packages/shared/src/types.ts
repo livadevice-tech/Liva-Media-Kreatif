@@ -163,6 +163,7 @@ export interface StreamDestination {
   label: string;
   rtmpUrl: string;
   streamKeyMasked: string;
+  streamKeyPlain?: string; // Held only in memory; never logged
   resolution: VideoResolution;
   fps: VideoFps;
   bitrateKbps: number;
@@ -171,6 +172,7 @@ export interface StreamDestination {
   uptimeSec: number;
   droppedFrames: number;
   currentBitrateKbps: number;
+  lastError?: string;
 }
 
 export interface PlatformAccountConnection {

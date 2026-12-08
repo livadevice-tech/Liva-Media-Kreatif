@@ -27,7 +27,7 @@ export const LivaStudioAppPanel: React.FC = () => {
           <div className="space-y-3 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-bold tracking-wide">
               <Tv className="w-3.5 h-3.5" />
-              LIVA STUDIO DESKTOP · v0.3.0 (Phase 1–6)
+              LIVA STUDIO DESKTOP · v0.4.0 (Phase 1–10)
             </div>
             <h2 className="text-2xl md:text-3xl font-black tracking-tight">
               Liva Studio — Broadcast Live Commerce Suite
@@ -165,8 +165,8 @@ export const LivaStudioAppPanel: React.FC = () => {
                 label: "Phase 4–6 — Interactive Scene Compositor, GPU Chroma Key & Beauty/Color Filters",
               },
               {
-                done: false,
-                label: "Phase 7–10 — C++/GStreamer Engine, Multi-RTMP, Standby Frames & Recording",
+                done: true,
+                label: "Phase 7–10 — Multi-RTMP Engine (Shopee/TikTok), Standby Frames & Local Recording",
               },
               {
                 done: false,

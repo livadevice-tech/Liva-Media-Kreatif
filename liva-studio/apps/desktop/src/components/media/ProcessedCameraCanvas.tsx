@@ -261,7 +261,11 @@ export function ProcessedCameraCanvas({
       )}
 
       {/* GPU-Processed Foreground Canvas */}
-      <canvas ref={canvasRef} className={`relative z-10 ${className}`} />
+      <canvas
+        ref={canvasRef}
+        data-liva-camera-canvas="true"
+        className={`relative z-10 ${className}`}
+      />
 
       {/* Optional Split-Compare Divider */}
       {splitCompare && (
