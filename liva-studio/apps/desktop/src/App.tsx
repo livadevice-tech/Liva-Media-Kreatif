@@ -12,7 +12,8 @@ import { AccountCenterPage } from "./pages/AccountCenterPage";
 import { LiveChatPage } from "./pages/LiveChatPage";
 import { LiveAnalyticsPage } from "./pages/LiveAnalyticsPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { PlannedModulePage } from "./pages/PlannedModulePage";
+import { BrandWorkspacePage } from "./pages/BrandWorkspacePage";
+import { ProductPromotionsPage } from "./pages/ProductPromotionsPage";
 import { useStudioStore } from "./store/useStudioStore";
 
 export function App() {
@@ -70,31 +71,9 @@ export function App() {
       case "filters-effects":
         return <FiltersEffectsPage />;
       case "product-promotions":
-        return (
-          <PlannedModulePage
-            title="Product & Promotional Overlays"
-            phase="Phase 11"
-            description="Manajemen katalog SKU brand, flash sale ticker, voucher banner, dan overlay produk yang tersinkronisasi langsung dengan scene compositor."
-            deliverables={[
-              "Sinkronisasi katalog produk & harga promo per brand dari MySQL Backend",
-              "Toggle real-time overlay voucher, countdown flash sale, dan pin produk",
-              "Template overlay khusus live commerce Shopee & TikTok",
-            ]}
-          />
-        );
+        return <ProductPromotionsPage />;
       case "brand-workspace":
-        return (
-          <PlannedModulePage
-            title="Brand Workspace (Multi-Tenant SaaS)"
-            phase="Phase 11"
-            description="Isolasi workspace per brand, studio, dan operator untuk skala agensi multi-klien."
-            deliverables={[
-              "Switch brand workspace dengan preset scene, overlay, dan akun platform terpisah",
-              "Role-Based Access Control (Agency Admin, Studio Lead, Operator, Host)",
-              "Cloud sync konfigurasi antar PC studio melalui Fastify Backend",
-            ]}
-          />
-        );
+        return <BrandWorkspacePage />;
       case "recording-manager":
         return <RecordingManagerPage />;
       default:

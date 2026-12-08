@@ -30,11 +30,11 @@ const NAV_ITEMS: NavItem[] = [
   { id: "camera-devices", label: "Camera & Devices", icon: Camera },
   { id: "scene-manager", label: "Scene Manager", icon: Layers },
   { id: "filters-effects", label: "Filters & Effects", icon: Sparkles },
-  { id: "product-promotions", label: "Product & Promos", icon: ShoppingBag, badge: "P11" },
+  { id: "product-promotions", label: "Product & Promos", icon: ShoppingBag },
   { id: "live-chat", label: "Live Chat", icon: MessageSquare },
   { id: "live-analytics", label: "Live Analytics", icon: BarChart3 },
   { id: "account-center", label: "Account Center", icon: UserCheck },
-  { id: "brand-workspace", label: "Brand Workspace", icon: Briefcase, badge: "P11" },
+  { id: "brand-workspace", label: "Brand Workspace", icon: Briefcase },
   { id: "recording-manager", label: "Recording Manager", icon: Film },
   { id: "settings", label: "Settings", icon: Settings },
 ];

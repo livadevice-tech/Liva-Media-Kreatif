@@ -1,8 +1,30 @@
+import { useState } from "react";
 import { ExternalLink, Lock, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useStudioStore } from "../store/useStudioStore";
+import { requestOfficialOAuthUrl } from "../services/backendClient";
 
 export function AccountCenterPage() {
   const accounts = useStudioStore((s) => s.accounts);
+  const backendUrl = useStudioStore((s) => s.backendUrl);
+  const activeBrandId = useStudioStore((s) => s.activeBrandId);
+
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [loadingPlatform, setLoadingPlatform] = useState<string | null>(null);
+
+  const handleStartOAuth = async (platform: "shopee" | "tiktok") => {
+    setAuthNotice(null);
+    setLoadingPlatform(platform);
+    const res = await requestOfficialOAuthUrl(backendUrl, platform, activeBrandId);
+    setLoadingPlatform(null);
+
+    if (!res.ok || !res.authorizeUrl) {
+      setAuthNotice(
+        res.error || "Endpoint OAuth belum siap. Periksa konfigurasi .env backend."
+      );
+      return;
+    }
+    window.open(res.authorizeUrl, "_blank", "noopener,noreferrer");
+  };
 
   return (
     <div className="p-6 space-y-6 overflow-y-auto h-full">
@@ -23,16 +45,23 @@ export function AccountCenterPage() {
           <p className="text-emerald-200/80 leading-relaxed">
             Liva Studio <strong>tidak pernah</strong> meminta atau menyimpan password akun Shopee
             maupun TikTok Anda. Seluruh koneksi menggunakan redirect OAuth resmi dan token
-            terenkripsi di backend (Phase 12). Autentikasi akun juga tidak otomatis memberikan
-            akses API Live/Chat jika akun belum memenuhi syarat izin platform.
+            terenkripsi AES-256-GCM di backend. Autentikasi akun tidak otomatis memberikan akses
+            API Live/Chat jika akun belum memenuhi syarat izin platform.
           </p>
         </div>
       </div>
+
+      {authNotice && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+          {authNotice}
+        </div>
+      )}
 
       {/* Account Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {accounts.map((acc) => {
           const isShopee = acc.platform === "shopee";
+          const busy = loadingPlatform === acc.platform;
           return (
             <div
               key={acc.id}
@@ -81,11 +110,11 @@ export function AccountCenterPage() {
                 </span>
                 <button
                   type="button"
-                  disabled
-                  title="Backend OAuth 2.0 dijadwalkan di Phase 11-12"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1a2235] text-slate-400 text-xs font-semibold border border-[#2a344f] cursor-not-allowed"
+                  disabled={busy}
+                  onClick={() => handleStartOAuth(acc.platform)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors disabled:opacity-60"
                 >
-                  Connect via OAuth (Phase 12)
+                  {busy ? "Menghubungkan..." : "Connect via OAuth Resmi"}
                   <ExternalLink className="w-3.5 h-3.5" />
                 </button>
               </div>

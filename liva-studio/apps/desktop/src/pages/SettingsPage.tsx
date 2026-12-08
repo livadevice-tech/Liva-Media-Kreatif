@@ -4,6 +4,10 @@ import { useStudioStore } from "../store/useStudioStore";
 export function SettingsPage() {
   const appInfo = useStudioStore((s) => s.appInfo);
   const updateStatus = useStudioStore((s) => s.updateStatus);
+  const backendUrl = useStudioStore((s) => s.backendUrl);
+  const backendHealth = useStudioStore((s) => s.backendHealth);
+  const setBackendUrl = useStudioStore((s) => s.setBackendUrl);
+  const testBackendConnection = useStudioStore((s) => s.testBackendConnection);
 
   return (
     <div className="p-6 space-y-6 overflow-y-auto h-full max-w-4xl">
@@ -82,6 +86,56 @@ export function SettingsPage() {
             Buka Halaman Release <ExternalLink className="w-3.5 h-3.5" />
           </button>
         </div>
+      </div>
+
+      {/* Backend API & MySQL Sync Card */}
+      <div className="bg-[#111520] border border-[#22293a] rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <Server className="w-4 h-4 text-emerald-400" />
+            <div>
+              <h2 className="text-sm font-semibold text-white">
+                Liva Studio Backend API (Fastify + MySQL + WebSocket)
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Hubungkan ke server backend untuk sinkronisasi Brand Workspace, OAuth 2.0, dan
+                Live Chat WebSocket Relay.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`font-mono text-[11px] px-2.5 py-1 rounded border ${
+              backendHealth.online
+                ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                : "bg-slate-800 text-slate-400 border-slate-700"
+            }`}
+          >
+            {backendHealth.online ? "ONLINE" : "OFFLINE"}
+          </span>
+        </div>
+
+        <div className="flex gap-2">
+          <input
+            type="url"
+            value={backendUrl}
+            onChange={(e) => setBackendUrl(e.target.value)}
+            placeholder="http://localhost:4100"
+            className="flex-1 px-3 py-2 rounded-lg bg-[#0b0e16] border border-[#252e45] text-xs font-mono text-white"
+          />
+          <button
+            type="button"
+            onClick={() => testBackendConnection()}
+            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shrink-0"
+          >
+            Uji Koneksi
+          </button>
+        </div>
+
+        {backendHealth.error && !backendHealth.online && (
+          <div className="text-[11px] text-slate-400">
+            Status: {backendHealth.error}
+          </div>
+        )}
       </div>
 
       {/* Engine & Security Diagnostics */}

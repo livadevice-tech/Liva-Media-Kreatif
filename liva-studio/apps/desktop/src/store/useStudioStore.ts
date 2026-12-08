@@ -1,7 +1,10 @@
 import { create } from "zustand";
 import type {
   AudioChannel,
+  BackendHealthStatus,
   BeautyFilterSettings,
+  BrandProduct,
+  BrandWorkspace,
   CameraCaptureConfig,
   ChromaKeySettings,
   ColorGradingSettings,
@@ -31,6 +34,7 @@ import {
 } from "../mocks/studioMockData";
 import { mediaDeviceService } from "../services/mediaDeviceService";
 import { programOutputBridge } from "../services/programOutputBridge";
+import { checkBackendHealth } from "../services/backendClient";
 import type {
   EngineCapabilities,
   OutputTelemetryEvent,
@@ -255,9 +259,24 @@ interface StudioState {
   refreshRecordings: () => Promise<void>;
   deleteRecordingFile: (filePath: string) => Promise<void>;
 
+  // Phase 11-14: Backend Connection, Brand Workspaces & Products/Promos
+  backendUrl: string;
+  backendHealth: BackendHealthStatus;
+  brands: BrandWorkspace[];
+  activeBrandId: string;
+  products: BrandProduct[];
+  setBackendUrl: (url: string) => void;
+  testBackendConnection: () => Promise<void>;
+  setActiveBrand: (brandId: string) => void;
+  addBrandWorkspace: (name: string, code: string, studioName: string) => void;
+  addProduct: (item: Omit<BrandProduct, "id">) => void;
+  removeProduct: (id: string) => void;
+  pushPromoToActiveScene: (title: string, textContent: string) => void;
+
   accounts: PlatformAccountConnection[];
   chatMessages: LiveChatMessage[];
   togglePinChat: (id: string) => void;
+  appendLiveChatMessage: (msg: LiveChatMessage) => void;
   telemetry: LocalEngineTelemetry;
 }
 
@@ -1075,8 +1094,99 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     await get().refreshRecordings();
   },
 
-  accounts: MOCK_PLATFORM_ACCOUNTS,
+  // ==================== BACKEND, BRANDS & PRODUCTS (PHASE 11-14) ====================
+  backendUrl: localStorage.getItem("liva_studio_backend_url") || "http://localhost:4100",
+  backendHealth: { online: false, mysqlConnected: false },
+  brands: [
+    {
+      id: "brand-liva-default",
+      name: "Liva Official Flagship",
+      code: "LIVA",
+      studioName: "Studio Balam A1",
+      activePlatforms: ["shopee", "tiktok"],
+    },
+  ],
+  activeBrandId: "brand-liva-default",
+  products: [
+    {
+      id: "prod-demo-1",
+      brandId: "brand-liva-default",
+      sku: "LV-SRM-01",
+      name: "Glow Brightening Serum 30ml",
+      priceIdr: 189000,
+      promoPriceIdr: 129000,
+      badgeText: "ETALASE #01 · FLASH SALE",
+    },
+    {
+      id: "prod-demo-2",
+      brandId: "brand-liva-default",
+      sku: "LV-BND-02",
+      name: "Paket Bundling Hemat 3-in-1",
+      priceIdr: 349000,
+      promoPriceIdr: 239000,
+      badgeText: "ETALASE #02 · BEST SELLER",
+    },
+  ],
 
+  setBackendUrl: (url) => {
+    try {
+      localStorage.setItem("liva_studio_backend_url", url);
+    } catch {
+      // ignore
+    }
+    set({ backendUrl: url });
+  },
+
+  testBackendConnection: async () => {
+    const url = get().backendUrl;
+    const status = await checkBackendHealth(url);
+    set({ backendHealth: status });
+  },
+
+  setActiveBrand: (brandId) => set({ activeBrandId: brandId }),
+
+  addBrandWorkspace: (name, code, studioName) =>
+    set((state) => {
+      const id = `brand-${Date.now()}`;
+      const next: BrandWorkspace = {
+        id,
+        name: name.trim(),
+        code: code.trim().toUpperCase() || "BRD",
+        studioName: studioName.trim() || "Studio 1",
+        activePlatforms: ["shopee", "tiktok"],
+      };
+      return { brands: [...state.brands, next], activeBrandId: id };
+    }),
+
+  addProduct: (item) =>
+    set((state) => ({
+      products: [...state.products, { ...item, id: `prod-${Date.now()}` }],
+    })),
+
+  removeProduct: (id) =>
+    set((state) => ({
+      products: state.products.filter((p) => p.id !== id),
+    })),
+
+  pushPromoToActiveScene: (title, textContent) => {
+    const state = get();
+    const activeScene = state.scenes.find((s) => s.id === state.activeSceneId);
+    if (!activeScene) return;
+    const existingPromo = activeScene.sources.find((s) => s.kind === "promo_overlay");
+    if (existingPromo) {
+      state.updateSourceProps(activeScene.id, existingPromo.id, {
+        name: title,
+        textContent,
+        visible: true,
+      });
+    } else {
+      state.addSourceToScene(activeScene.id, "promo_overlay", title, {
+        textContent,
+      });
+    }
+  },
+
+  accounts: MOCK_PLATFORM_ACCOUNTS,
   chatMessages: MOCK_CHAT_MESSAGES,
   togglePinChat: (id) =>
     set((state) => ({
@@ -1084,6 +1194,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         msg.id === id ? { ...msg, pinned: !msg.pinned } : msg
       ),
     })),
-
+  appendLiveChatMessage: (msg) =>
+    set((state) => ({
+      chatMessages: [msg, ...state.chatMessages].slice(0, 200),
+    })),
   telemetry: MOCK_ENGINE_TELEMETRY,
 }));

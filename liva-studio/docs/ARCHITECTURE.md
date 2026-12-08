@@ -120,8 +120,8 @@ Liva Studio adopts the same zero-friction auto-update standard proven in **Liva 
 | **Phase 8** | Multi-streaming engine (independent Shopee, TikTok, Custom RTMP queues + auto-reconnect) | **Completed** |
 | **Phase 9** | Pause, Resume & Standby continuous frame generator (valid timestamps without RTMP drop) | **Completed** |
 | **Phase 10** | Local recording manager (crash-safe MKV/WebM, folder/play/delete management) | **Completed** |
-| **Phase 11** | Backend API (Fastify + MySQL + WebSocket) & multi-tenant SaaS workspaces | **Next** |
-| **Phase 12** | Platform Account Center (Official Shopee Auth & TikTok OAuth 2.0) | Pending |
-| **Phase 13** | Live Chat Monitor (authorized platform chat relays, pinning, moderation) | Pending |
-| **Phase 14** | Live Analytics & Performance Monitoring (engine telemetry + authorized platform stats) | Pending |
-| **Phase 15** | Packaging, code-signing certificate (EV/OV), QA hardening, production rollout | Pending |
+| **Phase 11** | Backend API (Fastify + MySQL + WebSocket + AES-256-GCM Vault) & multi-tenant Brand/Product workspaces | **Completed** |
+| **Phase 12** | Platform Account Center (Official Shopee Auth & TikTok Login Kit OAuth 2.0 endpoints, zero passwords) | **Completed** |
+| **Phase 13** | Live Chat Monitor (WebSocket relay, filter/search, Pin comment to Live Studio overlay) | **Completed** |
+| **Phase 14** | Live Analytics & Performance Monitoring (real FFmpeg engine telemetry + honest platform API status) | **Completed** |
+| **Phase 15** | Packaging, Windows/macOS installers, Auto-Updater CI (EV code signing optional for production) | **Completed (Unsigned CI)** |

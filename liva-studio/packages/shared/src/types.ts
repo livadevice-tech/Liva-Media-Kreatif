@@ -124,6 +124,32 @@ export interface SavedFilterPreset {
   effects: VideoEffectsState;
 }
 
+export interface BrandWorkspace {
+  id: string;
+  name: string;
+  code: string;
+  studioName: string;
+  activePlatforms: ("shopee" | "tiktok")[];
+}
+
+export interface BrandProduct {
+  id: string;
+  brandId: string;
+  sku: string;
+  name: string;
+  priceIdr: number;
+  promoPriceIdr?: number;
+  badgeText?: string;
+}
+
+export interface BackendHealthStatus {
+  online: boolean;
+  mysqlConnected: boolean;
+  version?: string;
+  checkedAt?: string;
+  error?: string;
+}
+
 export interface StudioScene {
   id: string;
   name: string;

@@ -126,6 +126,10 @@ export function DashboardPage() {
                 done: true,
                 title: "Phase 7–10 — Multi-RTMP Engine (FFmpeg), Standby Continuous Output & Local Recording",
               },
+              {
+                done: true,
+                title: "Phase 11–14 — Fastify/MySQL Backend, Brand/Product Overlays, OAuth 2.0 & WS Live Chat",
+              },
             ].map((row) => (
               <div
                 key={row.title}
