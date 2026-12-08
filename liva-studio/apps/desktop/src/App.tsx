@@ -6,6 +6,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { LiveStudioPage } from "./pages/LiveStudioPage";
 import { CameraDevicesPage } from "./pages/CameraDevicesPage";
 import { SceneManagerPage } from "./pages/SceneManagerPage";
+import { FiltersEffectsPage } from "./pages/FiltersEffectsPage";
 import { AccountCenterPage } from "./pages/AccountCenterPage";
 import { LiveChatPage } from "./pages/LiveChatPage";
 import { LiveAnalyticsPage } from "./pages/LiveAnalyticsPage";
@@ -59,19 +60,7 @@ export function App() {
       case "settings":
         return <SettingsPage />;
       case "filters-effects":
-        return (
-          <PlannedModulePage
-            title="Filters, Beauty & Green Screen (Chroma Key)"
-            phase="Phase 5 & Phase 6"
-            description="Pipeline pemrosesan video real-time menggunakan OpenCV dan MediaPipe dengan akselerasi GPU untuk chroma key, skin smoothing, color grading, dan custom LUT."
-            deliverables={[
-              "Chroma Key real-time (Green Screen, Custom Color, Similarity, Smoothness, Spill Reduction)",
-              "Background Replacement (Image, Looping Video, Background Blur)",
-              "Beauty Filters (Skin Smoothing, Tone Correction, Face Brightness via MediaPipe)",
-              "Color Grading Presets (Natural, Warm, Cool, Soft, Bright, Cinematic, Vintage, Custom LUT)",
-            ]}
-          />
-        );
+        return <FiltersEffectsPage />;
       case "product-promotions":
         return (
           <PlannedModulePage

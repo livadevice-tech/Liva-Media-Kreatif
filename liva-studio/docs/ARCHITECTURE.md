@@ -113,10 +113,10 @@ Liva Studio adopts the same zero-friction auto-update standard proven in **Liva 
 | **Phase 1** | Architecture, monorepo, MySQL schema, IPC spec, build & auto-update pipeline | **Completed** |
 | **Phase 2** | Electron desktop shell, dark-mode broadcast UI, initial module pages, isolated mocks | **Completed** |
 | **Phase 3** | Real camera & audio device integration (USB, DSLR capture cards, resolution/FPS, WebAudio mixer) | **Completed** |
-| **Phase 4** | Real scene compositor (canvas/WebGL -> engine sync, drag/resize/z-order, presets) | **Next** |
-| **Phase 5** | Real-time chroma key (green screen, spill reduction, background replacement) | Pending |
-| **Phase 6** | Camera filters & beauty effects (OpenCV + MediaPipe + LUTs + manual color grading) | Pending |
-| **Phase 7** | Custom C++ / GStreamer / FFmpeg streaming engine + local named-pipe IPC | Pending |
+| **Phase 4** | Real interactive scene compositor (drag/resize layers, z-order, transitions, JSON presets) | **Completed** |
+| **Phase 5** | Real-time GPU WebGL chroma key (green screen, spill reduction, image/video/blur backdrop) | **Completed** |
+| **Phase 6** | Real-time GPU camera beauty filters, 7 color presets, manual grading & custom presets | **Completed** |
+| **Phase 7** | Custom C++ / GStreamer / FFmpeg streaming engine + local named-pipe IPC | **Next** |
 | **Phase 8** | Multi-streaming engine (independent Shopee, TikTok, Custom RTMP queues + reconnect) | Pending |
 | **Phase 9** | Pause, Resume & Standby frame generator (continuous timestamps without RTMP drop) | Pending |
 | **Phase 10** | Local recording manager (MP4/MKV, split files, replay/export) | Pending |

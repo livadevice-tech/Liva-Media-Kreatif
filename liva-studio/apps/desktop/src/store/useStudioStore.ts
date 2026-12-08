@@ -1,16 +1,23 @@
 import { create } from "zustand";
 import type {
   AudioChannel,
+  BeautyFilterSettings,
   CameraCaptureConfig,
+  ChromaKeySettings,
+  ColorGradingSettings,
   HardwareAudioDevice,
   HardwareVideoDevice,
   LiveChatMessage,
   LocalEngineTelemetry,
   PlatformAccountConnection,
+  SavedFilterPreset,
+  SceneSource,
+  SourceKind,
   StreamDestination,
   StudioNavId,
   StudioScene,
   UpdateStatusPayload,
+  VideoEffectsState,
   VideoFps,
   VideoResolution,
 } from "@shared/types";
@@ -35,6 +42,104 @@ export interface AppRuntimeInfo {
   totalMemoryGb: number;
   engineStatus: string;
   updateFeedUrl: string;
+}
+
+export const DEFAULT_VIDEO_EFFECTS: VideoEffectsState = {
+  chromaKey: {
+    enabled: false,
+    keyColor: "#00b140",
+    similarity: 38,
+    smoothness: 18,
+    spillReduction: 45,
+    backgroundMode: "none",
+    backgroundUrl: "",
+    backgroundBlurPx: 12,
+  },
+  beauty: {
+    enabled: false,
+    skinSmoothing: 35,
+    skinToneWarmth: 8,
+    faceBrightness: 10,
+    softGlow: 15,
+  },
+  color: {
+    preset: "natural",
+    presetIntensity: 80,
+    brightness: 0,
+    contrast: 0,
+    saturation: 0,
+    exposure: 0,
+    gamma: 100,
+    temperature: 0,
+    tint: 0,
+    sharpness: 10,
+  },
+};
+
+const STORAGE_SCENES_KEY = "liva_studio_scenes_v1";
+const STORAGE_PRESETS_KEY = "liva_studio_filter_presets_v1";
+
+function loadPersistedScenes(): StudioScene[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_SCENES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // fallback to defaults
+  }
+  return MOCK_SCENES;
+}
+
+function savePersistedScenes(scenes: StudioScene[]) {
+  try {
+    localStorage.setItem(STORAGE_SCENES_KEY, JSON.stringify(scenes));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function loadPersistedPresets(): SavedFilterPreset[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_PRESETS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return [
+    {
+      id: "preset-live-commerce-glow",
+      name: "Live Commerce Bright Glow",
+      effects: {
+        ...DEFAULT_VIDEO_EFFECTS,
+        beauty: {
+          enabled: true,
+          skinSmoothing: 42,
+          skinToneWarmth: 10,
+          faceBrightness: 14,
+          softGlow: 20,
+        },
+        color: {
+          ...DEFAULT_VIDEO_EFFECTS.color,
+          preset: "bright",
+          presetIntensity: 65,
+          sharpness: 18,
+        },
+      },
+    },
+  ];
+}
+
+function savePersistedPresets(presets: SavedFilterPreset[]) {
+  try {
+    localStorage.setItem(STORAGE_PRESETS_KEY, JSON.stringify(presets));
+  } catch {
+    // ignore
+  }
 }
 
 interface StudioState {
@@ -62,25 +167,61 @@ interface StudioState {
   stopCameraDevice: (deviceId: string) => void;
   bindSourceCamera: (sceneId: string, sourceId: string, deviceId: string) => void;
 
-  // Scenes & Sources
+  // Phase 4: Real Interactive Scene Compositor
   scenes: StudioScene[];
   activeSceneId: string;
+  selectedSourceId: string | null;
   isStandbyActive: boolean;
   isRecording: boolean;
   setActiveScene: (sceneId: string) => void;
+  selectSource: (sourceId: string | null) => void;
   addScene: (name: string) => void;
   duplicateScene: (sceneId: string) => void;
   deleteScene: (sceneId: string) => void;
   renameScene: (sceneId: string, name: string) => void;
+  setSceneTransition: (
+    sceneId: string,
+    transition: StudioScene["transition"],
+    transitionMs: number
+  ) => void;
+  addSourceToScene: (sceneId: string, kind: SourceKind, name: string, extra?: Partial<SceneSource>) => void;
+  removeSourceFromScene: (sceneId: string, sourceId: string) => void;
+  updateSourceTransform: (
+    sceneId: string,
+    sourceId: string,
+    patch: Partial<Pick<SceneSource, "x" | "y" | "width" | "height" | "opacity">>
+  ) => void;
+  updateSourceProps: (
+    sceneId: string,
+    sourceId: string,
+    patch: Partial<SceneSource>
+  ) => void;
   toggleSourceVisibility: (sceneId: string, sourceId: string) => void;
   toggleSourceLock: (sceneId: string, sourceId: string) => void;
   moveSourceLayer: (sceneId: string, sourceId: string, direction: "up" | "down") => void;
+  importScenesJson: (jsonText: string) => { ok: boolean; error?: string };
+  resetDefaultScenes: () => void;
   toggleStandby: () => void;
   toggleRecording: () => void;
 
+  // Phase 5 & 6: Real-time Chroma Key, Beauty & Color Grading
+  videoEffects: VideoEffectsState;
+  savedFilterPresets: SavedFilterPreset[];
+  updateChromaKey: (patch: Partial<ChromaKeySettings>) => void;
+  updateBeauty: (patch: Partial<BeautyFilterSettings>) => void;
+  updateColorGrading: (patch: Partial<ColorGradingSettings>) => void;
+  resetVideoEffects: () => void;
+  saveFilterPreset: (name: string) => void;
+  applyFilterPreset: (presetId: string) => void;
+  deleteFilterPreset: (presetId: string) => void;
+
   // Phase 3: Real WebAudio Mixer Channels
   audioChannels: AudioChannel[];
-  bindAndStartAudioChannel: (channelId: string, deviceId: string, deviceLabel: string) => Promise<void>;
+  bindAndStartAudioChannel: (
+    channelId: string,
+    deviceId: string,
+    deviceLabel: string
+  ) => Promise<void>;
   stopAudioChannel: (channelId: string) => void;
   setAudioVolume: (channelId: string, volume: number) => void;
   toggleAudioMute: (channelId: string) => void;
@@ -88,29 +229,24 @@ interface StudioState {
   toggleAudioNoiseSuppression: (channelId: string) => Promise<void>;
   setAudioDelayMs: (channelId: string, delayMs: number) => void;
 
-  // Stream destinations
+  // Stream destinations & isolated mocks
   destinations: StreamDestination[];
-
-  // Platform accounts (isolated mock disconnected state)
   accounts: PlatformAccountConnection[];
-
-  // Live chat (isolated mock preview)
   chatMessages: LiveChatMessage[];
   togglePinChat: (id: string) => void;
-
-  // Engine telemetry
   telemetry: LocalEngineTelemetry;
 }
 
 const DEFAULT_CAMERA_RES: VideoResolution = "1920x1080";
 const DEFAULT_CAMERA_FPS: VideoFps = 30;
+const initialScenes = loadPersistedScenes();
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   activeNav: "live-studio",
   setActiveNav: (nav) => set({ activeNav: nav }),
 
   appInfo: null,
-  updateStatus: { state: "idle", version: "0.2.0" },
+  updateStatus: { state: "idle", version: "0.3.0" },
   setAppInfo: (info) => set({ appInfo: info }),
   setUpdateStatus: (status) => set({ updateStatus: status }),
 
@@ -138,7 +274,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           }
         });
 
-        // Auto-bind first detected camera to primary camera source if unbound
         const firstCamId = videoDevices[0]?.deviceId;
         const secondCamId = videoDevices[1]?.deviceId || firstCamId;
         const nextScenes = state.scenes.map((scene) => ({
@@ -183,7 +318,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         },
       };
     });
-    // If camera is currently running and resolution/fps changed, restart cleanly
     const cfg = get().cameraConfigs[deviceId];
     if (cfg?.active && (patch.resolution !== undefined || patch.fps !== undefined)) {
       get().startCameraDevice(deviceId).catch(() => {});
@@ -221,7 +355,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         },
       }));
 
-      // Re-enumerate after permission grant so real hardware labels appear
       await get().scanHardwareDevices();
     } catch (err) {
       const message =
@@ -263,8 +396,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   bindSourceCamera: (sceneId, sourceId, deviceId) =>
-    set((state) => ({
-      scenes: state.scenes.map((scene) =>
+    set((state) => {
+      const next = state.scenes.map((scene) =>
         scene.id === sceneId
           ? {
               ...scene,
@@ -273,12 +406,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               ),
             }
           : scene
-      ),
-    })),
+      );
+      savePersistedScenes(next);
+      return { scenes: next };
+    }),
 
-  // ==================== SCENES & SOURCES ====================
-  scenes: MOCK_SCENES,
-  activeSceneId: MOCK_SCENES[0].id,
+  // ==================== INTERACTIVE SCENE COMPOSITOR (PHASE 4) ====================
+  scenes: initialScenes,
+  activeSceneId: initialScenes[0].id,
+  selectedSourceId: null,
   isStandbyActive: false,
   isRecording: false,
 
@@ -287,9 +423,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const target = state.scenes.find((s) => s.id === sceneId);
       return {
         activeSceneId: sceneId,
+        selectedSourceId: null,
         isStandbyActive: Boolean(target?.isStandby),
       };
     }),
+
+  selectSource: (sourceId) => set({ selectedSourceId: sourceId }),
 
   addScene: (name) =>
     set((state) => {
@@ -301,7 +440,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         transitionMs: 300,
         sources: [],
       };
-      return { scenes: [...state.scenes, newScene], activeSceneId: id };
+      const next = [...state.scenes, newScene];
+      savePersistedScenes(next);
+      return { scenes: next, activeSceneId: id, selectedSourceId: null };
     }),
 
   duplicateScene: (sceneId) =>
@@ -318,28 +459,140 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           id: `src-${Date.now()}-${idx}`,
         })),
       };
-      return { scenes: [...state.scenes, copy], activeSceneId: copy.id };
+      const next = [...state.scenes, copy];
+      savePersistedScenes(next);
+      return { scenes: next, activeSceneId: copy.id, selectedSourceId: null };
     }),
 
   deleteScene: (sceneId) =>
     set((state) => {
       if (state.scenes.length <= 1) return state;
-      const filtered = state.scenes.filter((s) => s.id !== sceneId);
+      const next = state.scenes.filter((s) => s.id !== sceneId);
       const nextActive =
-        state.activeSceneId === sceneId ? filtered[0].id : state.activeSceneId;
-      return { scenes: filtered, activeSceneId: nextActive };
+        state.activeSceneId === sceneId ? next[0].id : state.activeSceneId;
+      savePersistedScenes(next);
+      return { scenes: next, activeSceneId: nextActive, selectedSourceId: null };
     }),
 
   renameScene: (sceneId, name) =>
-    set((state) => ({
-      scenes: state.scenes.map((s) =>
+    set((state) => {
+      const next = state.scenes.map((s) =>
         s.id === sceneId ? { ...s, name: name.trim() || s.name } : s
-      ),
-    })),
+      );
+      savePersistedScenes(next);
+      return { scenes: next };
+    }),
+
+  setSceneTransition: (sceneId, transition, transitionMs) =>
+    set((state) => {
+      const next = state.scenes.map((s) =>
+        s.id === sceneId ? { ...s, transition, transitionMs } : s
+      );
+      savePersistedScenes(next);
+      return { scenes: next };
+    }),
+
+  addSourceToScene: (sceneId, kind, name, extra = {}) =>
+    set((state) => {
+      const newId = `src-${Date.now()}`;
+      const next = state.scenes.map((scene) => {
+        if (scene.id !== sceneId) return scene;
+        const maxZ = scene.sources.reduce((m, s) => Math.max(m, s.zIndex), 0);
+        const defaultsByKind: Record<SourceKind, Partial<SceneSource>> = {
+          camera: { x: 0, y: 0, width: 1920, height: 1080, deviceId: state.videoDevices[0]?.deviceId },
+          image: { x: 1400, y: 40, width: 420, height: 240 },
+          video: { x: 0, y: 0, width: 1920, height: 1080 },
+          text: {
+            x: 80,
+            y: 80,
+            width: 640,
+            height: 110,
+            textContent: "PROMO LIVE HARI INI!",
+            fontSize: 36,
+            textColor: "#ffffff",
+            bgColor: "rgba(15, 23, 42, 0.72)",
+          },
+          browser: { x: 120, y: 120, width: 640, height: 360, mediaUrl: "https://example.com" },
+          promo_overlay: {
+            x: 60,
+            y: 860,
+            width: 820,
+            height: 150,
+            textContent: "FLASH SALE LIVE · VOUCHER DISKON 25% AKTIF",
+            bgColor: "#4f46e5",
+            textColor: "#ffffff",
+          },
+        };
+        const source: SceneSource = {
+          id: newId,
+          name: name.trim() || `New ${kind}`,
+          kind,
+          visible: true,
+          locked: false,
+          zIndex: maxZ + 1,
+          x: 100,
+          y: 100,
+          width: 640,
+          height: 360,
+          opacity: 100,
+          ...defaultsByKind[kind],
+          ...extra,
+        };
+        return { ...scene, sources: [...scene.sources, source] };
+      });
+      savePersistedScenes(next);
+      return { scenes: next, selectedSourceId: newId };
+    }),
+
+  removeSourceFromScene: (sceneId, sourceId) =>
+    set((state) => {
+      const next = state.scenes.map((scene) =>
+        scene.id === sceneId
+          ? { ...scene, sources: scene.sources.filter((s) => s.id !== sourceId) }
+          : scene
+      );
+      savePersistedScenes(next);
+      return {
+        scenes: next,
+        selectedSourceId: state.selectedSourceId === sourceId ? null : state.selectedSourceId,
+      };
+    }),
+
+  updateSourceTransform: (sceneId, sourceId, patch) =>
+    set((state) => {
+      const next = state.scenes.map((scene) =>
+        scene.id === sceneId
+          ? {
+              ...scene,
+              sources: scene.sources.map((src) =>
+                src.id === sourceId ? { ...src, ...patch } : src
+              ),
+            }
+          : scene
+      );
+      savePersistedScenes(next);
+      return { scenes: next };
+    }),
+
+  updateSourceProps: (sceneId, sourceId, patch) =>
+    set((state) => {
+      const next = state.scenes.map((scene) =>
+        scene.id === sceneId
+          ? {
+              ...scene,
+              sources: scene.sources.map((src) =>
+                src.id === sourceId ? { ...src, ...patch } : src
+              ),
+            }
+          : scene
+      );
+      savePersistedScenes(next);
+      return { scenes: next };
+    }),
 
   toggleSourceVisibility: (sceneId, sourceId) =>
-    set((state) => ({
-      scenes: state.scenes.map((scene) =>
+    set((state) => {
+      const next = state.scenes.map((scene) =>
         scene.id === sceneId
           ? {
               ...scene,
@@ -348,12 +601,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               ),
             }
           : scene
-      ),
-    })),
+      );
+      savePersistedScenes(next);
+      return { scenes: next };
+    }),
 
   toggleSourceLock: (sceneId, sourceId) =>
-    set((state) => ({
-      scenes: state.scenes.map((scene) =>
+    set((state) => {
+      const next = state.scenes.map((scene) =>
         scene.id === sceneId
           ? {
               ...scene,
@@ -362,12 +617,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               ),
             }
           : scene
-      ),
-    })),
+      );
+      savePersistedScenes(next);
+      return { scenes: next };
+    }),
 
   moveSourceLayer: (sceneId, sourceId, direction) =>
-    set((state) => ({
-      scenes: state.scenes.map((scene) => {
+    set((state) => {
+      const next = state.scenes.map((scene) => {
         if (scene.id !== sceneId) return scene;
         const sorted = [...scene.sources].sort((a, b) => b.zIndex - a.zIndex);
         const idx = sorted.findIndex((s) => s.id === sourceId);
@@ -380,8 +637,29 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           zIndex: sorted.length - i,
         }));
         return { ...scene, sources: reindexed };
-      }),
-    })),
+      });
+      savePersistedScenes(next);
+      return { scenes: next };
+    }),
+
+  importScenesJson: (jsonText) => {
+    try {
+      const parsed = JSON.parse(jsonText);
+      if (!Array.isArray(parsed) || parsed.length === 0 || !parsed[0].id) {
+        return { ok: false, error: "Format JSON preset scene tidak valid." };
+      }
+      savePersistedScenes(parsed);
+      set({ scenes: parsed, activeSceneId: parsed[0].id, selectedSourceId: null });
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Gagal membaca file JSON preset scene." };
+    }
+  },
+
+  resetDefaultScenes: () => {
+    savePersistedScenes(MOCK_SCENES);
+    set({ scenes: MOCK_SCENES, activeSceneId: MOCK_SCENES[0].id, selectedSourceId: null });
+  },
 
   toggleStandby: () =>
     set((state) => {
@@ -394,6 +672,64 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }),
 
   toggleRecording: () => set((state) => ({ isRecording: !state.isRecording })),
+
+  // ==================== CHROMA KEY, BEAUTY & COLOR (PHASE 5 & 6) ====================
+  videoEffects: DEFAULT_VIDEO_EFFECTS,
+  savedFilterPresets: loadPersistedPresets(),
+
+  updateChromaKey: (patch) =>
+    set((state) => ({
+      videoEffects: {
+        ...state.videoEffects,
+        chromaKey: { ...state.videoEffects.chromaKey, ...patch },
+      },
+    })),
+
+  updateBeauty: (patch) =>
+    set((state) => ({
+      videoEffects: {
+        ...state.videoEffects,
+        beauty: { ...state.videoEffects.beauty, ...patch },
+      },
+    })),
+
+  updateColorGrading: (patch) =>
+    set((state) => ({
+      videoEffects: {
+        ...state.videoEffects,
+        color: { ...state.videoEffects.color, ...patch },
+      },
+    })),
+
+  resetVideoEffects: () => set({ videoEffects: DEFAULT_VIDEO_EFFECTS }),
+
+  saveFilterPreset: (name) =>
+    set((state) => {
+      const trimmed = name.trim();
+      if (!trimmed) return state;
+      const preset: SavedFilterPreset = {
+        id: `preset-${Date.now()}`,
+        name: trimmed,
+        effects: JSON.parse(JSON.stringify(state.videoEffects)),
+      };
+      const next = [...state.savedFilterPresets, preset];
+      savePersistedPresets(next);
+      return { savedFilterPresets: next };
+    }),
+
+  applyFilterPreset: (presetId) =>
+    set((state) => {
+      const found = state.savedFilterPresets.find((p) => p.id === presetId);
+      if (!found) return state;
+      return { videoEffects: JSON.parse(JSON.stringify(found.effects)) };
+    }),
+
+  deleteFilterPreset: (presetId) =>
+    set((state) => {
+      const next = state.savedFilterPresets.filter((p) => p.id !== presetId);
+      savePersistedPresets(next);
+      return { savedFilterPresets: next };
+    }),
 
   // ==================== REAL AUDIO MIXER ====================
   audioChannels: INITIAL_AUDIO_CHANNELS,

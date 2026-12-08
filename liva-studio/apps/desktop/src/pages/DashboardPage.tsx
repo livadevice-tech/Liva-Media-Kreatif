@@ -119,8 +119,8 @@ export function DashboardPage() {
                 title: "Phase 3 — Real Multi-Camera Capture & WebAudio Hardware Mixer",
               },
               {
-                done: false,
-                title: "Phase 4–6 — Real Scene Compositor, Chroma Key & OpenCV/MediaPipe Filters",
+                done: true,
+                title: "Phase 4–6 — Interactive Scene Compositor, GPU Chroma Key & Beauty/Color Filters",
               },
               {
                 done: false,

@@ -65,6 +65,63 @@ export interface SceneSource {
   opacity: number;
   deviceId?: string;
   textContent?: string;
+  mediaUrl?: string;
+  bgColor?: string;
+  textColor?: string;
+  fontSize?: number;
+}
+
+export type ColorFilterPresetId =
+  | "natural"
+  | "warm"
+  | "cool"
+  | "soft"
+  | "bright"
+  | "cinematic"
+  | "vintage";
+
+export interface ChromaKeySettings {
+  enabled: boolean;
+  keyColor: string; // #00b140 default
+  similarity: number; // 0 - 100
+  smoothness: number; // 0 - 100
+  spillReduction: number; // 0 - 100
+  backgroundMode: "none" | "image" | "video" | "blur";
+  backgroundUrl?: string;
+  backgroundBlurPx: number; // 0 - 24
+}
+
+export interface BeautyFilterSettings {
+  enabled: boolean;
+  skinSmoothing: number; // 0 - 100
+  skinToneWarmth: number; // -50 to 50
+  faceBrightness: number; // -50 to 50
+  softGlow: number; // 0 - 100
+}
+
+export interface ColorGradingSettings {
+  preset: ColorFilterPresetId;
+  presetIntensity: number; // 0 - 100
+  brightness: number; // -100 to 100
+  contrast: number; // -100 to 100
+  saturation: number; // -100 to 100
+  exposure: number; // -100 to 100
+  gamma: number; // 50 to 200 (100 = 1.0)
+  temperature: number; // -100 to 100
+  tint: number; // -100 to 100
+  sharpness: number; // 0 to 100
+}
+
+export interface VideoEffectsState {
+  chromaKey: ChromaKeySettings;
+  beauty: BeautyFilterSettings;
+  color: ColorGradingSettings;
+}
+
+export interface SavedFilterPreset {
+  id: string;
+  name: string;
+  effects: VideoEffectsState;
 }
 
 export interface StudioScene {

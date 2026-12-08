@@ -29,7 +29,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "live-studio", label: "Live Studio", icon: Radio, badge: "CORE" },
   { id: "camera-devices", label: "Camera & Devices", icon: Camera },
   { id: "scene-manager", label: "Scene Manager", icon: Layers },
-  { id: "filters-effects", label: "Filters & Effects", icon: Sparkles, badge: "P5-6" },
+  { id: "filters-effects", label: "Filters & Effects", icon: Sparkles },
   { id: "product-promotions", label: "Product & Promos", icon: ShoppingBag, badge: "P11" },
   { id: "live-chat", label: "Live Chat", icon: MessageSquare },
   { id: "live-analytics", label: "Live Analytics", icon: BarChart3 },

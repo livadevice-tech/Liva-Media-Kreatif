@@ -12,7 +12,6 @@ import {
   MicOff,
   PauseCircle,
   Play,
-  Radio,
   Sparkles,
   Type,
   Unlock,
@@ -21,7 +20,7 @@ import {
 } from "lucide-react";
 import type { SourceKind } from "@shared/types";
 import { useStudioStore } from "../store/useStudioStore";
-import { CameraFeedVideo } from "../components/media/CameraFeedVideo";
+import { SceneCompositorCanvas } from "../components/compositor/SceneCompositorCanvas";
 import { AudioLevelMeter } from "../components/media/AudioLevelMeter";
 
 function SourceIcon({ kind }: { kind: SourceKind }) {
@@ -72,14 +71,6 @@ export function LiveStudioPage() {
   );
   const boundCamId = primaryCamSource?.deviceId || videoDevices[0]?.deviceId;
   const boundCamConfig = boundCamId ? cameraConfigs[boundCamId] : undefined;
-  const hasLiveCameraFeed = Boolean(!isStandbyActive && boundCamId && boundCamConfig?.active);
-
-  const visiblePromoOverlay = activeScene?.sources.find(
-    (s) => (s.kind === "promo_overlay" || s.kind === "text") && s.visible
-  );
-  const visibleWatermark = activeScene?.sources.find(
-    (s) => s.kind === "image" && s.visible
-  );
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-[#090b10]">
@@ -130,85 +121,12 @@ export function LiveStudioPage() {
             )}
           </div>
 
-          {/* 16:9 Stage */}
+          {/* 16:9 Interactive GPU Compositor Stage */}
           <div className="flex-1 flex items-center justify-center p-4 bg-[#06080d] relative overflow-hidden">
-            <div className="w-full max-w-4xl aspect-video rounded-lg border border-[#263047] bg-gradient-to-br from-[#121828] via-[#0c101b] to-[#171226] relative flex flex-col items-center justify-center overflow-hidden shadow-2xl">
-              {isStandbyActive ? (
-                <div className="p-6 text-center z-10">
-                  <PauseCircle className="w-12 h-12 text-amber-400 mx-auto mb-3" />
-                  <div className="text-lg font-bold text-amber-300 tracking-wide">
-                    STANDBY SCENE ACTIVE
-                  </div>
-                  <p className="text-xs text-slate-400 max-w-md mt-1.5">
-                    Kamera tetap tersambung di background tanpa diputus. Saat C++/GStreamer
-                    Engine aktif (Phase 7–9), frame standby dikirim kontinu ke RTMP.
-                  </p>
-                </div>
-              ) : hasLiveCameraFeed ? (
-                <CameraFeedVideo
-                  deviceId={boundCamId}
-                  mirror={Boolean(boundCamConfig?.mirror)}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="p-6 text-center z-10">
-                  <Radio className="w-10 h-10 text-indigo-400/80 mx-auto mb-3" />
-                  <div className="text-base font-semibold text-white">
-                    {activeScene?.name}
-                  </div>
-                  <p className="text-xs text-slate-400 max-w-md mt-1">
-                    {boundCamId
-                      ? "Kamera terdeteksi dalam status standby. Klik tombol di bawah untuk menyalakan live camera feed di Program Output."
-                      : "Belum ada kamera yang terdeteksi. Hubungkan USB webcam atau HDMI capture card di menu Camera & Devices."}
-                  </p>
-                  <div className="mt-4 flex items-center justify-center gap-2">
-                    {boundCamId ? (
-                      <button
-                        type="button"
-                        onClick={() => startCameraDevice(boundCamId)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
-                      >
-                        <Camera className="w-3.5 h-3.5" /> Nyalakan Live Camera
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setActiveNav("camera-devices")}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#192033] hover:bg-[#232c45] text-indigo-300 text-xs font-semibold border border-indigo-500/30"
-                      >
-                        <Camera className="w-3.5 h-3.5" /> Buka Camera &amp; Devices
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Composited Watermark Overlay Preview */}
-              {visibleWatermark && (
-                <div className="absolute top-3 right-3 px-3 py-1 rounded-md bg-black/55 backdrop-blur-sm border border-white/15 text-[11px] font-bold tracking-wider text-white/90 pointer-events-none">
-                  LIVA AGENCY · LIVE
-                </div>
-              )}
-
-              {/* Composited Lower Third Promo / SKU Text Preview */}
-              {visiblePromoOverlay && (
-                <div className="absolute bottom-10 left-4 right-4 md:right-auto md:max-w-lg px-4 py-2.5 rounded-lg bg-gradient-to-r from-indigo-600/90 to-violet-600/90 backdrop-blur-md border border-white/20 shadow-lg pointer-events-none">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-100">
-                    {visiblePromoOverlay.name}
-                  </div>
-                  <div className="text-xs font-bold text-white mt-0.5">
-                    {visiblePromoOverlay.textContent || "PROMO LIVE AKTIF"}
-                  </div>
-                </div>
-              )}
-
-              {/* Bottom-left engine badge */}
-              <div className="absolute bottom-2.5 left-3 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-black/65 border border-amber-500/30 text-[10px] font-medium text-amber-300">
-                <AlertTriangle className="w-3 h-3" />
-                {hasLiveCameraFeed
-                  ? "Real Hardware Feed Active · RTMP Engine Phase 7"
-                  : "UI Shell Mode · RTMP Engine Phase 7"}
-              </div>
+            {activeScene && <SceneCompositorCanvas scene={activeScene} interactive />}
+            <div className="absolute bottom-2.5 left-4 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-black/70 border border-amber-500/30 text-[10px] font-medium text-amber-300 pointer-events-none z-20">
+              <AlertTriangle className="w-3 h-3" />
+              GPU Compositor + Chroma/Beauty Active · RTMP Engine Phase 7
             </div>
           </div>
         </div>
