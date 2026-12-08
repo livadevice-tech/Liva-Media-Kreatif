@@ -22,6 +22,35 @@ export type SourceKind =
   | "browser"
   | "promo_overlay";
 
+export type VideoResolution = "1280x720" | "1920x1080";
+export type VideoFps = 30 | 60;
+
+export interface HardwareVideoDevice {
+  deviceId: string;
+  label: string;
+  groupId: string;
+  connected: boolean;
+}
+
+export interface HardwareAudioDevice {
+  deviceId: string;
+  label: string;
+  groupId: string;
+  connected: boolean;
+}
+
+export interface CameraCaptureConfig {
+  deviceId: string;
+  resolution: VideoResolution;
+  fps: VideoFps;
+  mirror: boolean;
+  active: boolean;
+  actualWidth?: number;
+  actualHeight?: number;
+  actualFps?: number;
+  error?: string;
+}
+
 export interface SceneSource {
   id: string;
   name: string;
@@ -35,6 +64,7 @@ export interface SceneSource {
   height: number;
   opacity: number;
   deviceId?: string;
+  textContent?: string;
 }
 
 export interface StudioScene {
@@ -49,12 +79,16 @@ export interface StudioScene {
 export interface AudioChannel {
   id: string;
   name: string;
+  deviceId?: string;
   deviceLabel: string;
+  isHardwareBound: boolean;
+  active: boolean;
   volume: number; // 0 - 100
   muted: boolean;
   monitoring: boolean;
   noiseSuppression: boolean;
-  delayMs: number;
+  echoCancellation: boolean;
+  delayMs: number; // 0 - 500ms A/V sync
   levelDb: number; // -60 to 0
 }
 
@@ -72,8 +106,8 @@ export interface StreamDestination {
   label: string;
   rtmpUrl: string;
   streamKeyMasked: string;
-  resolution: "1280x720" | "1920x1080";
-  fps: 30 | 60;
+  resolution: VideoResolution;
+  fps: VideoFps;
   bitrateKbps: number;
   encoder: "NVENC" | "AMD_AMF" | "INTEL_QSV" | "X264_FALLBACK";
   status: OutputStatus;

@@ -8,8 +8,10 @@ import type {
 } from "@shared/types";
 
 /**
- * STRICTLY ISOLATED MOCK DATA (Phase 2 UI Shell Only)
- * Never mix with real platform API responses or native streaming engine telemetry.
+ * ISOLATED INITIAL DEFAULTS & MOCK DATA
+ * - Scenes, Destinations, Platform Accounts, Live Chat remain clearly separated
+ *   from native engine / marketplace APIs until their respective phases.
+ * - Camera & Audio channels bind to REAL hardware devices in Phase 3.
  */
 
 export const MOCK_SCENES: StudioScene[] = [
@@ -44,6 +46,7 @@ export const MOCK_SCENES: StudioScene[] = [
         width: 680,
         height: 160,
         opacity: 100,
+        textContent: "FLASH SALE LIVE — DISKON HINGGA 50% + GRATIS ONGKIR",
       },
       {
         id: "src-brand-logo",
@@ -68,7 +71,7 @@ export const MOCK_SCENES: StudioScene[] = [
     sources: [
       {
         id: "src-cam-2",
-        name: "Overhead Capture Card HDMI-2",
+        name: "Secondary Camera (Close-Up / HDMI)",
         kind: "camera",
         visible: true,
         locked: false,
@@ -91,6 +94,7 @@ export const MOCK_SCENES: StudioScene[] = [
         width: 520,
         height: 120,
         opacity: 100,
+        textContent: "ETALASE #01 · VOUCHER LIVE 20% AKTIF SEKARANG",
       },
     ],
   },
@@ -126,44 +130,40 @@ export const MOCK_SCENES: StudioScene[] = [
         width: 1200,
         height: 140,
         opacity: 100,
+        textContent: "HOST SEDANG ISTIRAHAT SEBENTAR — PROMO TETAP AKTIF DI KERANJANG",
       },
     ],
   },
 ];
 
-export const MOCK_AUDIO_CHANNELS: AudioChannel[] = [
+export const INITIAL_AUDIO_CHANNELS: AudioChannel[] = [
   {
     id: "aud-host-mic",
-    name: "Host Wireless Mic",
-    deviceLabel: "USB Audio Interface (Channel 1)",
-    volume: 84,
+    name: "Host Microphone",
+    deviceLabel: "Belum terhubung — pilih di Camera & Devices",
+    isHardwareBound: false,
+    active: false,
+    volume: 85,
     muted: false,
     monitoring: false,
     noiseSuppression: true,
-    delayMs: 0,
-    levelDb: -16,
-  },
-  {
-    id: "aud-cohost-mic",
-    name: "Co-Host / Operator Mic",
-    deviceLabel: "USB Audio Interface (Channel 2)",
-    volume: 65,
-    muted: true,
-    monitoring: false,
-    noiseSuppression: true,
+    echoCancellation: true,
     delayMs: 0,
     levelDb: -60,
   },
   {
-    id: "aud-bgm",
-    name: "Standby BGM / Promo Media",
-    deviceLabel: "Internal Media Playback",
-    volume: 35,
-    muted: false,
-    monitoring: true,
-    noiseSuppression: false,
+    id: "aud-cohost-mic",
+    name: "Co-Host / Operator Mic",
+    deviceLabel: "Belum terhubung — pilih di Camera & Devices",
+    isHardwareBound: false,
+    active: false,
+    volume: 70,
+    muted: true,
+    monitoring: false,
+    noiseSuppression: true,
+    echoCancellation: true,
     delayMs: 0,
-    levelDb: -28,
+    levelDb: -60,
   },
 ];
 

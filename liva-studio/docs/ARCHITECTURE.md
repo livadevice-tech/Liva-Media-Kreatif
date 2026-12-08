@@ -112,8 +112,8 @@ Liva Studio adopts the same zero-friction auto-update standard proven in **Liva 
 | :--- | :--- | :--- |
 | **Phase 1** | Architecture, monorepo, MySQL schema, IPC spec, build & auto-update pipeline | **Completed** |
 | **Phase 2** | Electron desktop shell, dark-mode broadcast UI, initial module pages, isolated mocks | **Completed** |
-| **Phase 3** | Real camera & audio device integration (USB, DSLR capture cards, resolution/FPS) | **Next (Preview wired)** |
-| **Phase 4** | Real scene compositor (canvas/WebGL -> engine sync, drag/resize/z-order, presets) | Pending |
+| **Phase 3** | Real camera & audio device integration (USB, DSLR capture cards, resolution/FPS, WebAudio mixer) | **Completed** |
+| **Phase 4** | Real scene compositor (canvas/WebGL -> engine sync, drag/resize/z-order, presets) | **Next** |
 | **Phase 5** | Real-time chroma key (green screen, spill reduction, background replacement) | Pending |
 | **Phase 6** | Camera filters & beauty effects (OpenCV + MediaPipe + LUTs + manual color grading) | Pending |
 | **Phase 7** | Custom C++ / GStreamer / FFmpeg streaming engine + local named-pipe IPC | Pending |

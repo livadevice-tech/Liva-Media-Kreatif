@@ -4,6 +4,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  Headphones,
   Image as ImageIcon,
   Layers,
   Lock,
@@ -16,9 +17,12 @@ import {
   Type,
   Unlock,
   Volume2,
+  Waves,
 } from "lucide-react";
-import { useStudioStore } from "../store/useStudioStore";
 import type { SourceKind } from "@shared/types";
+import { useStudioStore } from "../store/useStudioStore";
+import { CameraFeedVideo } from "../components/media/CameraFeedVideo";
+import { AudioLevelMeter } from "../components/media/AudioLevelMeter";
 
 function SourceIcon({ kind }: { kind: SourceKind }) {
   switch (kind) {
@@ -42,16 +46,40 @@ export function LiveStudioPage() {
   const isRecording = useStudioStore((s) => s.isRecording);
   const audioChannels = useStudioStore((s) => s.audioChannels);
   const destinations = useStudioStore((s) => s.destinations);
+  const videoDevices = useStudioStore((s) => s.videoDevices);
+  const cameraConfigs = useStudioStore((s) => s.cameraConfigs);
 
   const setActiveScene = useStudioStore((s) => s.setActiveScene);
+  const setActiveNav = useStudioStore((s) => s.setActiveNav);
   const toggleSourceVisibility = useStudioStore((s) => s.toggleSourceVisibility);
   const toggleSourceLock = useStudioStore((s) => s.toggleSourceLock);
+  const bindSourceCamera = useStudioStore((s) => s.bindSourceCamera);
+  const startCameraDevice = useStudioStore((s) => s.startCameraDevice);
   const toggleStandby = useStudioStore((s) => s.toggleStandby);
   const toggleRecording = useStudioStore((s) => s.toggleRecording);
+
   const setAudioVolume = useStudioStore((s) => s.setAudioVolume);
   const toggleAudioMute = useStudioStore((s) => s.toggleAudioMute);
+  const toggleAudioMonitoring = useStudioStore((s) => s.toggleAudioMonitoring);
+  const toggleAudioNoiseSuppression = useStudioStore(
+    (s) => s.toggleAudioNoiseSuppression
+  );
+  const setAudioDelayMs = useStudioStore((s) => s.setAudioDelayMs);
 
   const activeScene = scenes.find((s) => s.id === activeSceneId) || scenes[0];
+  const primaryCamSource = activeScene?.sources.find(
+    (s) => s.kind === "camera" && s.visible
+  );
+  const boundCamId = primaryCamSource?.deviceId || videoDevices[0]?.deviceId;
+  const boundCamConfig = boundCamId ? cameraConfigs[boundCamId] : undefined;
+  const hasLiveCameraFeed = Boolean(!isStandbyActive && boundCamId && boundCamConfig?.active);
+
+  const visiblePromoOverlay = activeScene?.sources.find(
+    (s) => (s.kind === "promo_overlay" || s.kind === "text") && s.visible
+  );
+  const visibleWatermark = activeScene?.sources.find(
+    (s) => s.kind === "image" && s.visible
+  );
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-[#090b10]">
@@ -59,63 +87,127 @@ export function LiveStudioPage() {
       <div className="flex-1 min-h-0 p-4 flex flex-col lg:flex-row gap-4">
         {/* Program Canvas */}
         <div className="flex-1 bg-[#0e121c] border border-[#22293a] rounded-xl flex flex-col overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-[#202636] flex items-center justify-between text-xs">
+          <div className="px-4 py-2.5 border-b border-[#202636] flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-white">PROGRAM OUTPUT</span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#181f30] text-slate-400">
-                1920×1080 · 30 FPS
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#181f30] text-slate-300">
+                {boundCamConfig?.actualWidth
+                  ? `${boundCamConfig.actualWidth}×${boundCamConfig.actualHeight} · ${boundCamConfig.actualFps} FPS`
+                  : "1920×1080 · 30 FPS"}
               </span>
             </div>
-            <span className="text-[11px] text-indigo-300 font-medium">
-              Scene: {activeScene?.name}
-            </span>
+
+            {/* Quick Camera Switcher for Active Scene */}
+            {primaryCamSource && videoDevices.length > 0 && (
+              <div className="flex items-center gap-2">
+                <select
+                  value={boundCamId || ""}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    bindSourceCamera(activeScene.id, primaryCamSource.id, nextId);
+                    if (nextId && !cameraConfigs[nextId]?.active) {
+                      startCameraDevice(nextId);
+                    }
+                  }}
+                  className="px-2 py-1 rounded bg-[#151b2b] border border-[#27314a] text-[11px] text-slate-200 max-w-[200px]"
+                >
+                  {videoDevices.map((dev) => (
+                    <option key={dev.deviceId} value={dev.deviceId}>
+                      {dev.label}
+                    </option>
+                  ))}
+                </select>
+                {boundCamId && !boundCamConfig?.active && (
+                  <button
+                    type="button"
+                    onClick={() => startCameraDevice(boundCamId)}
+                    className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold"
+                  >
+                    Nyalakan Kamera
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* 16:9 Stage */}
           <div className="flex-1 flex items-center justify-center p-4 bg-[#06080d] relative overflow-hidden">
-            <div className="w-full max-w-4xl aspect-video rounded-lg border border-[#263047] bg-gradient-to-br from-[#121828] via-[#0c101b] to-[#171226] relative flex flex-col items-center justify-center p-6 text-center shadow-2xl">
+            <div className="w-full max-w-4xl aspect-video rounded-lg border border-[#263047] bg-gradient-to-br from-[#121828] via-[#0c101b] to-[#171226] relative flex flex-col items-center justify-center overflow-hidden shadow-2xl">
               {isStandbyActive ? (
-                <>
-                  <PauseCircle className="w-12 h-12 text-amber-400 mb-3" />
+                <div className="p-6 text-center z-10">
+                  <PauseCircle className="w-12 h-12 text-amber-400 mx-auto mb-3" />
                   <div className="text-lg font-bold text-amber-300 tracking-wide">
                     STANDBY SCENE ACTIVE
                   </div>
                   <p className="text-xs text-slate-400 max-w-md mt-1.5">
-                    Saat C++ GStreamer Engine aktif (Phase 7–9), output RTMP tetap tersambung
-                    dengan frame standby &amp; timestamp kontinu tanpa memutus live.
+                    Kamera tetap tersambung di background tanpa diputus. Saat C++/GStreamer
+                    Engine aktif (Phase 7–9), frame standby dikirim kontinu ke RTMP.
                   </p>
-                </>
+                </div>
+              ) : hasLiveCameraFeed ? (
+                <CameraFeedVideo
+                  deviceId={boundCamId}
+                  mirror={Boolean(boundCamConfig?.mirror)}
+                  className="w-full h-full object-cover"
+                />
               ) : (
-                <>
-                  <Radio className="w-10 h-10 text-indigo-400/80 mb-3" />
+                <div className="p-6 text-center z-10">
+                  <Radio className="w-10 h-10 text-indigo-400/80 mx-auto mb-3" />
                   <div className="text-base font-semibold text-white">
                     {activeScene?.name}
                   </div>
                   <p className="text-xs text-slate-400 max-w-md mt-1">
-                    Preview compositor native (OpenGL/GStreamer) akan terhubung pada Phase 4 &amp;
-                    Phase 7. Gunakan menu <strong className="text-slate-200">Camera &amp; Devices</strong>{" "}
-                    untuk melihat feed webcam asli Anda sekarang.
+                    {boundCamId
+                      ? "Kamera terdeteksi dalam status standby. Klik tombol di bawah untuk menyalakan live camera feed di Program Output."
+                      : "Belum ada kamera yang terdeteksi. Hubungkan USB webcam atau HDMI capture card di menu Camera & Devices."}
                   </p>
-                  <div className="mt-4 flex flex-wrap justify-center gap-2">
-                    {activeScene?.sources
-                      .filter((s) => s.visible)
-                      .map((src) => (
-                        <span
-                          key={src.id}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/50 border border-white/10 text-[11px] text-slate-300"
-                        >
-                          <SourceIcon kind={src.kind} />
-                          {src.name}
-                        </span>
-                      ))}
+                  <div className="mt-4 flex items-center justify-center gap-2">
+                    {boundCamId ? (
+                      <button
+                        type="button"
+                        onClick={() => startCameraDevice(boundCamId)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
+                      >
+                        <Camera className="w-3.5 h-3.5" /> Nyalakan Live Camera
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setActiveNav("camera-devices")}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#192033] hover:bg-[#232c45] text-indigo-300 text-xs font-semibold border border-indigo-500/30"
+                      >
+                        <Camera className="w-3.5 h-3.5" /> Buka Camera &amp; Devices
+                      </button>
+                    )}
                   </div>
-                </>
+                </div>
               )}
 
-              {/* Bottom-left shell badge */}
-              <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-black/60 border border-amber-500/30 text-[10px] font-medium text-amber-300">
+              {/* Composited Watermark Overlay Preview */}
+              {visibleWatermark && (
+                <div className="absolute top-3 right-3 px-3 py-1 rounded-md bg-black/55 backdrop-blur-sm border border-white/15 text-[11px] font-bold tracking-wider text-white/90 pointer-events-none">
+                  LIVA AGENCY · LIVE
+                </div>
+              )}
+
+              {/* Composited Lower Third Promo / SKU Text Preview */}
+              {visiblePromoOverlay && (
+                <div className="absolute bottom-10 left-4 right-4 md:right-auto md:max-w-lg px-4 py-2.5 rounded-lg bg-gradient-to-r from-indigo-600/90 to-violet-600/90 backdrop-blur-md border border-white/20 shadow-lg pointer-events-none">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-100">
+                    {visiblePromoOverlay.name}
+                  </div>
+                  <div className="text-xs font-bold text-white mt-0.5">
+                    {visiblePromoOverlay.textContent || "PROMO LIVE AKTIF"}
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom-left engine badge */}
+              <div className="absolute bottom-2.5 left-3 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-black/65 border border-amber-500/30 text-[10px] font-medium text-amber-300">
                 <AlertTriangle className="w-3 h-3" />
-                UI Shell Mode — RTMP Engine Belum Terpasang
+                {hasLiveCameraFeed
+                  ? "Real Hardware Feed Active · RTMP Engine Phase 7"
+                  : "UI Shell Mode · RTMP Engine Phase 7"}
               </div>
             </div>
           </div>
@@ -208,8 +300,8 @@ export function LiveStudioPage() {
         </div>
       </div>
 
-      {/* Bottom Broadcast Docks: Scenes | Sources | Audio Mixer */}
-      <div className="h-60 shrink-0 border-t border-[#202636] bg-[#0d1018] grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#202636]">
+      {/* Bottom Broadcast Docks: Scenes | Sources | Real Audio Mixer */}
+      <div className="h-64 shrink-0 border-t border-[#202636] bg-[#0d1018] grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#202636]">
         {/* Dock 1: Scenes */}
         <div className="flex flex-col min-h-0">
           <div className="px-3.5 py-2 border-b border-[#202636] flex items-center justify-between text-[11px] font-semibold text-slate-300">
@@ -299,24 +391,62 @@ export function LiveStudioPage() {
           </div>
         </div>
 
-        {/* Dock 3: Audio Mixer */}
+        {/* Dock 3: Real WebAudio Mixer */}
         <div className="flex flex-col min-h-0">
           <div className="px-3.5 py-2 border-b border-[#202636] flex items-center justify-between text-[11px] font-semibold text-slate-300">
             <span className="inline-flex items-center gap-1.5">
-              <Volume2 className="w-3.5 h-3.5 text-emerald-400" /> AUDIO MIXER (MOCK)
+              <Volume2 className="w-3.5 h-3.5 text-emerald-400" /> AUDIO MIXER (REAL)
             </span>
-            <span className="text-[10px] text-slate-500">48 kHz</span>
+            <button
+              type="button"
+              onClick={() => setActiveNav("camera-devices")}
+              className="text-[10px] text-indigo-400 hover:text-indigo-300 font-semibold"
+            >
+              Atur Mic →
+            </button>
           </div>
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5">
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-3">
             {audioChannels.map((ch) => (
-              <div key={ch.id} className="space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-medium text-slate-200 truncate">{ch.name}</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-slate-400">{ch.volume}%</span>
+              <div
+                key={ch.id}
+                className="p-2 rounded-lg bg-[#121724] border border-[#1f2638] space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <div className="min-w-0">
+                    <span className="font-semibold text-slate-200 truncate block">
+                      {ch.name}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleAudioNoiseSuppression(ch.id)}
+                      title="Noise Suppression"
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                        ch.noiseSuppression
+                          ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/40"
+                          : "bg-[#192033] text-slate-500 border-transparent"
+                      }`}
+                    >
+                      <Waves className="w-3 h-3 inline mr-0.5" />
+                      NS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleAudioMonitoring(ch.id)}
+                      title="Audio Monitoring (Headphone)"
+                      className={`p-1 rounded ${
+                        ch.monitoring
+                          ? "bg-amber-500/20 text-amber-300"
+                          : "bg-[#192033] text-slate-500 hover:text-slate-200"
+                      }`}
+                    >
+                      <Headphones className="w-3 h-3" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => toggleAudioMute(ch.id)}
+                      title={ch.muted ? "Unmute" : "Mute"}
                       className={`p-1 rounded ${
                         ch.muted
                           ? "bg-rose-500/20 text-rose-400"
@@ -331,14 +461,35 @@ export function LiveStudioPage() {
                     </button>
                   </div>
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={ch.muted ? 0 : ch.volume}
-                  onChange={(e) => setAudioVolume(ch.id, Number(e.target.value))}
-                  className="w-full h-1.5 accent-indigo-500 bg-[#1e2638] rounded-lg cursor-pointer"
-                />
+
+                {/* Live dB Meter */}
+                <AudioLevelMeter channelId={ch.id} active={ch.active} muted={ch.muted} />
+
+                {/* Volume & Sync Delay */}
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={ch.muted ? 0 : ch.volume}
+                    onChange={(e) => setAudioVolume(ch.id, Number(e.target.value))}
+                    className="flex-1 h-1.5 accent-indigo-500 bg-[#1e2638] rounded-lg cursor-pointer"
+                  />
+                  <span className="font-mono text-[10px] text-slate-400 w-7 text-right">
+                    {ch.volume}%
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    step={10}
+                    value={ch.delayMs}
+                    onChange={(e) => setAudioDelayMs(ch.id, Number(e.target.value))}
+                    title="Audio/Video Sync Delay (ms)"
+                    className="w-14 px-1.5 py-0.5 rounded bg-[#0a0d15] border border-[#242c40] font-mono text-[10px] text-slate-300 text-right"
+                  />
+                  <span className="text-[9px] text-slate-500">ms</span>
+                </div>
               </div>
             ))}
           </div>

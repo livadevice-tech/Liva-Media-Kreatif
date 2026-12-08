@@ -17,6 +17,18 @@ export function App() {
   const activeNav = useStudioStore((s) => s.activeNav);
   const setAppInfo = useStudioStore((s) => s.setAppInfo);
   const setUpdateStatus = useStudioStore((s) => s.setUpdateStatus);
+  const scanHardwareDevices = useStudioStore((s) => s.scanHardwareDevices);
+
+  useEffect(() => {
+    scanHardwareDevices();
+    const handleDeviceChange = () => {
+      scanHardwareDevices();
+    };
+    navigator.mediaDevices?.addEventListener?.("devicechange", handleDeviceChange);
+    return () => {
+      navigator.mediaDevices?.removeEventListener?.("devicechange", handleDeviceChange);
+    };
+  }, [scanHardwareDevices]);
 
   useEffect(() => {
     const api = window.livaStudio;

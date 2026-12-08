@@ -115,8 +115,8 @@ export function DashboardPage() {
                 title: "Phase 2 — Electron Desktop Shell, Dark Broadcast UI & Isolated Mocks",
               },
               {
-                done: false,
-                title: "Phase 3 — Real Camera & Audio Device Capture (Preview WebRTC sudah aktif)",
+                done: true,
+                title: "Phase 3 — Real Multi-Camera Capture & WebAudio Hardware Mixer",
               },
               {
                 done: false,
