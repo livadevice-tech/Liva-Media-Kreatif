@@ -4,6 +4,7 @@ export type AdminTab =
   | "dashboard_utama"
   | "task_management"
   | "live_operations"
+  | "liva_studio_app"
   | "studio_management"
   | "absensi"
   | "database"

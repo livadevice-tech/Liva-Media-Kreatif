@@ -17,6 +17,7 @@ import {
   Radio,
   Shield,
   ShieldCheck,
+  Tv,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -111,6 +112,16 @@ export const SIDEBAR_NAVIGATION_GROUPS: SidebarCategoryGroup[] = [
         categoryKey: "cat-operasional",
         categoryLabel: "Operasional",
         icon: Radio,
+      },
+      {
+        tabId: "liva_studio_app",
+        label: "Liva Studio App",
+        pageTitle: "Liva Studio App",
+        path: "/admin/liva-studio-app",
+        categoryKey: "cat-operasional",
+        categoryLabel: "Operasional",
+        icon: Tv,
+        isPlaceholder: true,
       },
       {
         tabId: "studio_management",
