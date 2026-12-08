@@ -40,24 +40,42 @@ export const LivaStudioAppPanel: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 shrink-0 min-w-[240px]">
+          <div className="flex flex-col gap-2 shrink-0 min-w-[260px]">
             <a
               href={`${RELEASE_BASE}/Liva-Studio-Setup.exe`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold shadow-lg shadow-indigo-600/30 transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-colors"
             >
               <Download className="w-4 h-4" />
-              Download Windows Installer (.exe)
+              Windows Installer (.exe)
             </a>
             <a
               href={`${RELEASE_BASE}/Liva-Studio-Portable.exe`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-slate-100 text-xs font-bold border border-white/15 transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-100 text-xs font-bold border border-white/15 transition-colors"
             >
               <Monitor className="w-3.5 h-3.5" />
-              Windows Portable (Tanpa Install)
+              Windows Portable (.exe)
+            </a>
+            <a
+              href={`${RELEASE_BASE}/Liva-Studio-Mac.dmg`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-white text-slate-900 text-xs font-bold shadow-md transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              MacBook / macOS 11+ (.dmg)
+            </a>
+            <a
+              href={`${RELEASE_BASE}/Liva-Studio-Mac-Catalina.dmg`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-semibold border border-white/15 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              MacBook macOS 10.15 Catalina (.dmg)
             </a>
             <a
               href={RELEASE_PAGE}

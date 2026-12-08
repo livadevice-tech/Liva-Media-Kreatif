@@ -24,6 +24,15 @@ jobs:
           - label: windows
             os: windows-latest
             cmd: npm run build:win
+            is_catalina: false
+          - label: macos-modern
+            os: macos-latest
+            cmd: npm run build:mac
+            is_catalina: false
+          - label: macos-catalina
+            os: macos-latest
+            cmd: npm run build && npx electron-builder --mac --x64 --publish never -c.mac.artifactName=Liva-Studio-Mac-Catalina.dmg -c.mac.minimumSystemVersion=10.15.0
+            is_catalina: true
 
     steps:
       - name: Checkout repository
@@ -38,24 +47,40 @@ jobs:
         working-directory: liva-studio/apps/desktop
         run: npm install
 
+      - name: Switch to Electron 32 for macOS 10.15 Catalina support
+        if: ${{ matrix.is_catalina }}
+        working-directory: liva-studio/apps/desktop
+        run: npm install --no-save electron@32.3.3
+
       - name: Typecheck desktop app
         working-directory: liva-studio/apps/desktop
         run: npm run typecheck
 
-      - name: Build Windows Installer & Portable
+      - name: Build installer
         working-directory: liva-studio/apps/desktop
         run: ${{ matrix.cmd }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: Upload build artifacts
+      - name: Upload build artifacts (standard)
+        if: ${{ !matrix.is_catalina }}
         uses: actions/upload-artifact@v4
         with:
           name: liva-studio-${{ matrix.label }}
           path: |
             liva-studio/apps/desktop/release/*.exe
+            liva-studio/apps/desktop/release/*.dmg
             liva-studio/apps/desktop/release/*.blockmap
             liva-studio/apps/desktop/release/latest*.yml
+          if-no-files-found: error
+
+      - name: Upload build artifacts (macOS Catalina)
+        if: ${{ matrix.is_catalina }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: liva-studio-${{ matrix.label }}
+          path: |
+            liva-studio/apps/desktop/release/Liva-Studio-Mac-Catalina.dmg
           if-no-files-found: error
 
   release:
@@ -89,11 +114,14 @@ jobs:
 
             - **Windows Installer (Auto-Update Aktif)**: `Liva-Studio-Setup.exe`
             - **Windows Portable (tanpa install)**: `Liva-Studio-Portable.exe`
+            - **macOS 11+ (MacBook Apple Silicon / Intel Modern)**: `Liva-Studio-Mac.dmg`
+            - **macOS 10.15 Catalina (MacBook Intel Lama)**: `Liva-Studio-Mac-Catalina.dmg`
 
-            > Installer NSIS mendukung **Auto-Update otomatis** dari channel `liva-studio-latest` (sama seperti Liva LiveWatch).
+            > Installer Windows NSIS mendukung **Auto-Update otomatis** dari channel `liva-studio-latest` (sama seperti Liva LiveWatch).
           draft: false
           prerelease: false
           files: |
             release-assets/*.exe
+            release-assets/*.dmg
             release-assets/*.blockmap
             release-assets/latest*.yml

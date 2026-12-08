@@ -7074,14 +7074,23 @@ export default function App() {
                     );
 
                     if (isLivaStudioItem && isSidebarVisible) {
+                      const isMacBrowser =
+                        typeof navigator !== "undefined" &&
+                        /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+                      const directDownloadUrl = isMacBrowser
+                        ? "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/liva-studio-latest/Liva-Studio-Mac.dmg"
+                        : "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/liva-studio-latest/Liva-Studio-Setup.exe";
+                      const directDownloadTitle = isMacBrowser
+                        ? "Download Liva Studio untuk MacBook (.dmg)"
+                        : "Download Liva Studio Installer Windows (.exe)";
                       return (
                         <div key={item.tabId} className="relative flex items-center">
                           {navButton}
                           <a
-                            href="https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/liva-studio-latest/Liva-Studio-Setup.exe"
+                            href={directDownloadUrl}
                             target="_blank"
                             rel="noreferrer"
-                            title="Download Liva Studio Installer Windows (.exe)"
+                            title={directDownloadTitle}
                             className={`absolute right-1.5 z-20 p-1.5 rounded-lg transition-colors ${
                               isActive
                                 ? "text-white/90 hover:text-white hover:bg-white/20"
