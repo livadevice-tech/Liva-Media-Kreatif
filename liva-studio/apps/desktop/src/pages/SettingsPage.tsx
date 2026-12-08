@@ -72,9 +72,10 @@ export function SettingsPage() {
             <button
               type="button"
               onClick={() => window.livaStudio?.installUpdate()}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
             >
-              Restart &amp; Install v{updateStatus.version}
+              <RefreshCw className="w-3.5 h-3.5" />
+              Reload Aplikasi (v{updateStatus.version})
             </button>
           )}
 

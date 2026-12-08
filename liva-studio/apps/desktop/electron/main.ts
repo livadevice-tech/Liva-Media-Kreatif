@@ -6,6 +6,7 @@ import {
   type OutputTelemetryEvent,
   type StartOutputRequest,
 } from "./streamingEngine";
+import { LivaOtaUpdater, type OtaUpdateEvent } from "./otaUpdater";
 
 type UpdateStatusPayload = {
   state:
@@ -37,6 +38,7 @@ const RELEASE_FEED_URL =
 let mainWindow: BrowserWindow | null = null;
 let lastUpdateStatus: UpdateStatusPayload = { state: "idle", version: app.getVersion() };
 let streamingEngine: LivaStreamingEngine | null = null;
+let otaUpdater: LivaOtaUpdater | null = null;
 
 function emitOutputTelemetry(payload: OutputTelemetryEvent) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -76,11 +78,12 @@ function createMainWindow() {
       console.error("[LivaStudio] Failed to load dev server:", err);
     });
   } else {
-    mainWindow
-      .loadFile(path.join(__dirname, "..", "dist", "index.html"))
-      .catch((err) => {
-        console.error("[LivaStudio] Failed to load production UI:", err);
-      });
+    const entryHtml =
+      otaUpdater?.getEntryHtmlPath() || path.join(__dirname, "..", "dist", "index.html");
+    mainWindow.loadFile(entryHtml).catch((err) => {
+      console.error("[LivaStudio] Failed to load production UI:", err);
+      mainWindow?.loadFile(path.join(__dirname, "..", "dist", "index.html")).catch(() => {});
+    });
   }
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -96,79 +99,36 @@ function createMainWindow() {
 }
 
 function setupAutoUpdater() {
-  if (!autoUpdater || !app.isPackaged) {
+  if (!app.isPackaged) {
     emitUpdateStatus({
       state: "dev-mode",
       version: app.getVersion(),
-      message: "Auto-update aktif otomatis pada build installer Windows/macOS.",
+      message: "Auto-update aktif otomatis pada build aplikasi desktop.",
       canAutoInstall: false,
     });
     return;
   }
 
-  autoUpdater.setFeedURL({
-    provider: "generic",
-    url: RELEASE_FEED_URL,
-    channel: "latest",
-  });
-
-  autoUpdater.autoDownload = process.platform === "win32";
-  autoUpdater.autoInstallOnAppQuit = true;
-
-  autoUpdater.on("checking-for-update", () => {
-    emitUpdateStatus({ state: "checking", version: app.getVersion() });
-  });
-
-  autoUpdater.on("update-available", (info) => {
-    emitUpdateStatus({
-      state: "available",
-      version: info?.version || "",
-      canAutoInstall: process.platform === "win32",
-      message: `Versi baru v${info?.version || ""} tersedia.`,
-    });
-  });
-
-  autoUpdater.on("update-not-available", () => {
-    emitUpdateStatus({
-      state: "up-to-date",
-      version: app.getVersion(),
-      message: `Liva Studio v${app.getVersion()} sudah versi terbaru.`,
-    });
-  });
-
-  autoUpdater.on("download-progress", (progress) => {
-    emitUpdateStatus({
-      state: "downloading",
-      percent: Math.round(progress?.percent || 0),
-      message: `Mengunduh pembaruan (${Math.round(progress?.percent || 0)}%)...`,
-    });
-  });
-
-  autoUpdater.on("update-downloaded", (info) => {
-    emitUpdateStatus({
-      state: "downloaded",
-      version: info?.version || "",
-      canAutoInstall: true,
-      message: `Liva Studio v${info?.version || ""} siap dipasang.`,
-    });
-  });
-
-  autoUpdater.on("error", (err) => {
-    emitUpdateStatus({
-      state: "error",
-      version: app.getVersion(),
-      message: err?.message || "Gagal memeriksa pembaruan.",
-    });
-  });
-
-  // Check shortly after launch without blocking initial render
+  // Primary: Instant In-App OTA Updater (works on BOTH macOS & Windows without uninstall/reinstall!)
   setTimeout(() => {
-    autoUpdater?.checkForUpdates().catch(() => {});
-  }, 3500);
+    otaUpdater?.checkAndDownload().catch(() => {});
+  }, 3000);
+
+  // Secondary: Windows NSIS binary updater (for Electron runtime upgrades)
+  if (autoUpdater && process.platform === "win32") {
+    autoUpdater.setFeedURL({
+      provider: "generic",
+      url: RELEASE_FEED_URL,
+      channel: "latest",
+    });
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = true;
+  }
 }
 
 app.whenReady().then(() => {
   streamingEngine = new LivaStreamingEngine(emitOutputTelemetry);
+  otaUpdater = new LivaOtaUpdater((ev: OtaUpdateEvent) => emitUpdateStatus(ev));
   createMainWindow();
   setupAutoUpdater();
 
@@ -190,48 +150,43 @@ app.on("window-all-closed", () => {
 
 ipcMain.handle("liva-studio:get-app-info", () => ({
   name: app.getName(),
-  version: app.getVersion(),
+  version: otaUpdater?.getActiveVersion() || app.getVersion(),
   platform: process.platform,
   arch: process.arch,
   isPackaged: app.isPackaged,
   hostname: os.hostname(),
   cpuCores: os.cpus().length,
   totalMemoryGb: Math.round((os.totalmem() / 1024 ** 3) * 10) / 10,
-  engineStatus: "not_attached_phase7",
+  engineStatus: "attached",
   updateFeedUrl: RELEASE_FEED_URL,
 }));
 
 ipcMain.handle("liva-studio:get-update-status", () => lastUpdateStatus);
 
 ipcMain.handle("liva-studio:check-for-updates", async () => {
-  if (!autoUpdater || !app.isPackaged) {
-    const payload: UpdateStatusPayload = {
-      state: "dev-mode",
-      version: app.getVersion(),
-      message: "Mode development — auto-updater berjalan pada installer produksi.",
-      canAutoInstall: false,
-    };
-    emitUpdateStatus(payload);
-    return { ok: true, status: payload };
+  if (!otaUpdater) {
+    return { ok: false, error: "Updater belum siap." };
   }
-
-  try {
-    emitUpdateStatus({ state: "checking", version: app.getVersion() });
-    await autoUpdater.checkForUpdates();
-    return { ok: true };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Gagal memeriksa pembaruan.";
-    emitUpdateStatus({ state: "error", version: app.getVersion(), message });
-    return { ok: false, error: message };
-  }
+  return otaUpdater.checkAndDownload();
 });
 
-ipcMain.handle("liva-studio:install-update", () => {
+ipcMain.handle("liva-studio:install-update", async () => {
+  if (mainWindow && !mainWindow.isDestroyed() && otaUpdater) {
+    const entryHtml = otaUpdater.getEntryHtmlPath();
+    await mainWindow.webContents.session.clearCache();
+    await mainWindow.loadFile(entryHtml);
+    emitUpdateStatus({
+      state: "up-to-date",
+      version: otaUpdater.getActiveVersion(),
+      message: `Berhasil diperbarui ke v${otaUpdater.getActiveVersion()}.`,
+    });
+    return { ok: true };
+  }
   if (autoUpdater && app.isPackaged && lastUpdateStatus.state === "downloaded") {
     autoUpdater.quitAndInstall(false, true);
     return { ok: true };
   }
-  return { ok: false, error: "Belum ada pembaruan yang selesai diunduh." };
+  return { ok: false, error: "Belum ada pembaruan yang siap diterapkan." };
 });
 
 ipcMain.handle("liva-studio:open-release-page", () => {

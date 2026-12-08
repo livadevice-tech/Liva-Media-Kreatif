@@ -62,6 +62,14 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
+      - name: Package In-App OTA UI Bundle (Windows & macOS)
+        if: ${{ matrix.label == 'macos-modern' }}
+        working-directory: liva-studio/apps/desktop
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          (cd dist && zip -r ../release/liva-studio-ui.zip .)
+          node -e "const fs=require('fs'); fs.writeFileSync('release/ota-manifest.json', JSON.stringify({ version: '${VER}', zipUrl: 'https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/liva-studio-latest/liva-studio-ui.zip', publishedAt: new Date().toISOString() }, null, 2));"
+
       - name: Upload build artifacts (standard)
         if: ${{ !matrix.is_catalina }}
         uses: actions/upload-artifact@v4
@@ -72,6 +80,8 @@ jobs:
             liva-studio/apps/desktop/release/*.dmg
             liva-studio/apps/desktop/release/*.blockmap
             liva-studio/apps/desktop/release/latest*.yml
+            liva-studio/apps/desktop/release/liva-studio-ui.zip
+            liva-studio/apps/desktop/release/ota-manifest.json
           if-no-files-found: error
 
       - name: Upload build artifacts (macOS Catalina)
@@ -125,3 +135,5 @@ jobs:
             release-assets/*.dmg
             release-assets/*.blockmap
             release-assets/latest*.yml
+            release-assets/liva-studio-ui.zip
+            release-assets/ota-manifest.json

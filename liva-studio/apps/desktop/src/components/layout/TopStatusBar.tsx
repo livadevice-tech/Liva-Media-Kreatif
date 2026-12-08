@@ -1,4 +1,4 @@
-import { Cpu, Download, PauseCircle, Radio, RefreshCw, ShieldCheck } from "lucide-react";
+import { Cpu, PauseCircle, Radio, RefreshCw, ShieldCheck } from "lucide-react";
 import { useStudioStore } from "../../store/useStudioStore";
 
 export function TopStatusBar() {
@@ -73,10 +73,10 @@ export function TopStatusBar() {
           <button
             type="button"
             onClick={() => window.livaStudio?.installUpdate()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-colors"
           >
-            <Download className="w-3.5 h-3.5" />
-            Install v{updateStatus.version}
+            <RefreshCw className="w-3.5 h-3.5" />
+            Reload Aplikasi (v{updateStatus.version})
           </button>
         ) : (
           <button
