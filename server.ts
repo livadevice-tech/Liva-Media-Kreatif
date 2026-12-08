@@ -35,6 +35,7 @@ import { registerThrRoutes } from "./server/routes/thr";
 import { registerOvertimeRoutes } from "./server/routes/overtimes";
 import { registerHostRequestRoutes } from "./server/routes/hostRequests";
 import { registerSignatureRoutes } from "./server/routes/signatures";
+import { registerLivaStudioRoutes } from "./server/routes/livaStudio";
 import { validateProductionConfig } from "./server/productionConfig";
 
 dns.setDefaultResultOrder('ipv4first');
@@ -198,6 +199,9 @@ app.post("/api/auth/logout", (req, res) => {
 
 app.use("/api", (req, res, next) => {
   if (req.path === "/health") return next();
+  if (req.path.startsWith("/v1/health") || req.path.startsWith("/v1/brands") || req.path.startsWith("/v1/oauth/")) {
+    return next();
+  }
   if (req.method === "GET" && req.path === "/settings/brandResources") return next();
   if (req.method === "GET" && req.path === "/settings/liva_live_operations_streams") return next();
   if (req.method === "GET" && req.path === "/client-brands/public-list") return next();
@@ -258,6 +262,7 @@ registerThrRoutes(app);
 registerOvertimeRoutes(app);
 registerHostRequestRoutes(app);
 registerSignatureRoutes(app);
+registerLivaStudioRoutes(app);
 
 // ==================================================================
 // Lazy-initialized Gemini Client

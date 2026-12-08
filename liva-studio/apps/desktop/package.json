@@ -1,6 +1,6 @@
 {
   "name": "liva-studio-desktop",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Liva Studio — Professional Custom Desktop Live Streaming Application for Live Commerce",
   "main": "dist-electron/main.js",
   "scripts": {

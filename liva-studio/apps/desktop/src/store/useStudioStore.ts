@@ -35,7 +35,11 @@ import {
 } from "../mocks/studioMockData";
 import { mediaDeviceService } from "../services/mediaDeviceService";
 import { programOutputBridge } from "../services/programOutputBridge";
-import { checkBackendHealth } from "../services/backendClient";
+import {
+  DEFAULT_BACKEND_URL,
+  checkBackendHealth,
+  fetchBackendBrands,
+} from "../services/backendClient";
 import type {
   EngineCapabilities,
   OutputTelemetryEvent,
@@ -1190,7 +1194,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   // ==================== BACKEND, BRANDS & PRODUCTS (PHASE 11-14) ====================
-  backendUrl: localStorage.getItem("liva_studio_backend_url") || "http://localhost:4100",
+  backendUrl: (() => {
+    const saved = localStorage.getItem("liva_studio_backend_url") || "";
+    if (!saved || saved.includes("localhost:4100")) {
+      return DEFAULT_BACKEND_URL;
+    }
+    return saved;
+  })(),
   backendHealth: { online: false, mysqlConnected: false },
   brands: [
     {
@@ -1236,6 +1246,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const url = get().backendUrl;
     const status = await checkBackendHealth(url);
     set({ backendHealth: status });
+    if (status.online) {
+      const remoteBrands = await fetchBackendBrands(url);
+      if (remoteBrands.length > 0) {
+        set((state) => ({
+          brands: remoteBrands,
+          activeBrandId: remoteBrands.some((b) => b.id === state.activeBrandId)
+            ? state.activeBrandId
+            : remoteBrands[0].id,
+        }));
+      }
+    }
   },
 
   setActiveBrand: (brandId) => set({ activeBrandId: brandId }),

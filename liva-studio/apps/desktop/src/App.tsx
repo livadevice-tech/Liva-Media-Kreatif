@@ -23,6 +23,7 @@ export function App() {
   const scanHardwareDevices = useStudioStore((s) => s.scanHardwareDevices);
   const loadEngineCapabilities = useStudioStore((s) => s.loadEngineCapabilities);
   const applyOutputTelemetry = useStudioStore((s) => s.applyOutputTelemetry);
+  const testBackendConnection = useStudioStore((s) => s.testBackendConnection);
 
   useEffect(() => {
     scanHardwareDevices();
@@ -34,6 +35,10 @@ export function App() {
       navigator.mediaDevices?.removeEventListener?.("devicechange", handleDeviceChange);
     };
   }, [scanHardwareDevices]);
+
+  useEffect(() => {
+    testBackendConnection().catch(() => {});
+  }, [testBackendConnection]);
 
   useEffect(() => {
     const api = window.livaStudio;

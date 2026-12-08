@@ -1,4 +1,21 @@
-import type { BackendHealthStatus } from "@shared/types";
+import type { BackendHealthStatus, BrandWorkspace } from "@shared/types";
+
+export const DEFAULT_BACKEND_URL = "https://system.livaagency.com";
+
+export async function fetchBackendBrands(baseUrl: string): Promise<BrandWorkspace[]> {
+  const clean = baseUrl.trim().replace(/\/+$/, "");
+  if (!clean) return [];
+  try {
+    const res = await fetch(`${clean}/api/v1/brands`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.brands) ? data.brands : [];
+  } catch {
+    return [];
+  }
+}
 
 export async function checkBackendHealth(baseUrl: string): Promise<BackendHealthStatus> {
   const clean = baseUrl.trim().replace(/\/+$/, "");
