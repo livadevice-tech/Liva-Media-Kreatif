@@ -15,16 +15,24 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.os }})
+    name: Build (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          - label: windows
+            os: windows-latest
             cmd: npm run build:win
-          - os: macos-latest
+            is_catalina: false
+          - label: macos-modern
+            os: macos-latest
             cmd: npm run build:mac
+            is_catalina: false
+          - label: macos-catalina
+            os: macos-latest
+            cmd: npx electron-builder --mac --x64 --publish never -c.mac.artifactName=Liva-LiveWatch-Mac-Catalina.dmg -c.mac.minimumSystemVersion=10.15.0
+            is_catalina: true
 
     steps:
       - name: Checkout repository
@@ -39,21 +47,36 @@ jobs:
         working-directory: livewatch-desktop
         run: npm install
 
+      - name: Switch to Electron 32 for macOS 10.15 Catalina support
+        if: ${{ matrix.is_catalina }}
+        working-directory: livewatch-desktop
+        run: npm install --no-save electron@32.3.3
+
       - name: Build installer
         working-directory: livewatch-desktop
         run: ${{ matrix.cmd }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: Upload build artifacts
+      - name: Upload build artifacts (standard)
+        if: ${{ !matrix.is_catalina }}
         uses: actions/upload-artifact@v4
         with:
-          name: livewatch-${{ matrix.os }}
+          name: livewatch-${{ matrix.label }}
           path: |
             livewatch-desktop/dist/*.exe
             livewatch-desktop/dist/*.dmg
             livewatch-desktop/dist/*.blockmap
             livewatch-desktop/dist/latest*.yml
+          if-no-files-found: error
+
+      - name: Upload build artifacts (macOS Catalina)
+        if: ${{ matrix.is_catalina }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: livewatch-${{ matrix.label }}
+          path: |
+            livewatch-desktop/dist/Liva-LiveWatch-Mac-Catalina.dmg
           if-no-files-found: error
 
   release:
@@ -87,7 +110,8 @@ jobs:
 
             - **Windows Installer**: `Liva-LiveWatch-Setup.exe`
             - **Windows Portable (tanpa install)**: `Liva-LiveWatch-Portable.exe`
-            - **macOS**: `Liva-LiveWatch-Mac.dmg`
+            - **macOS 11+ (Big Sur / Monterey / Ventura / Sonoma / Sequoia)**: `Liva-LiveWatch-Mac.dmg`
+            - **macOS 10.15 Catalina (Intel)**: `Liva-LiveWatch-Mac-Catalina.dmg`
           draft: false
           prerelease: false
           files: |

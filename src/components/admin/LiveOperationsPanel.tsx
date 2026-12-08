@@ -53,6 +53,8 @@ const DEFAULT_DOWNLOAD_LINKS = {
     "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/livewatch-latest/Liva-LiveWatch-Portable.exe",
   macDmg:
     "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/livewatch-latest/Liva-LiveWatch-Mac.dmg",
+  macCatalinaDmg:
+    "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/download/livewatch-latest/Liva-LiveWatch-Mac-Catalina.dmg",
   releasesPage:
     "https://github.com/livadevice-tech/Liva-Media-Kreatif/releases/tag/livewatch-latest",
 };
@@ -122,6 +124,7 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
             windowsSetup: res.windowsSetup || DEFAULT_DOWNLOAD_LINKS.windowsSetup,
             windowsPortable: res.windowsPortable || DEFAULT_DOWNLOAD_LINKS.windowsPortable,
             macDmg: res.macDmg || DEFAULT_DOWNLOAD_LINKS.macDmg,
+            macCatalinaDmg: res.macCatalinaDmg || DEFAULT_DOWNLOAD_LINKS.macCatalinaDmg,
             releasesPage: res.releasesPage || DEFAULT_DOWNLOAD_LINKS.releasesPage,
           };
           setDownloadLinks(merged);
@@ -429,7 +432,7 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
             <strong>TikTok Live</strong> &amp; <strong>Shopee Live</strong> secara bersamaan (3–6 layar per baris) tanpa terblokir iframe browser.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             <a
               href={downloadLinks.windowsSetup}
               target="_blank"
@@ -470,9 +473,24 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
             >
               <div>
                 <div className="font-black text-xs">
-                  macOS (.dmg) • v{LIVEWATCH_LATEST_VERSION}
+                  macOS 11+ (.dmg) • v{LIVEWATCH_LATEST_VERSION}
                 </div>
-                <div className="text-[10px] text-slate-300">Untuk MacBook / iMac</div>
+                <div className="text-[10px] text-slate-300">Big Sur / Apple Silicon / macOS baru</div>
+              </div>
+              <Download className="w-4 h-4 shrink-0" />
+            </a>
+
+            <a
+              href={downloadLinks.macCatalinaDmg}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-white flex items-center justify-between gap-2 shadow-xs transition-colors"
+            >
+              <div>
+                <div className="font-black text-xs">
+                  macOS Catalina 10.15 (.dmg)
+                </div>
+                <div className="text-[10px] text-slate-200">Khusus Mac lawas / Catalina (Intel)</div>
               </div>
               <Download className="w-4 h-4 shrink-0" />
             </a>
