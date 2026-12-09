@@ -47,6 +47,7 @@ export interface StreamLiveTelemetry {
   currentStartedAt?: number | null;
   viewerCount?: number;
   title?: string | null;
+  coverUrl?: string | null;
   lastCheckedAt?: number | null;
   checkError?: string | null;
   sessions: LiveOperationSessionRecord[];

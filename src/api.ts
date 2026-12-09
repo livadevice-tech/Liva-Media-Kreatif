@@ -694,6 +694,7 @@ export interface LiveOperationsTelemetryResponse {
       currentStartedAt?: number | null;
       viewerCount?: number;
       title?: string | null;
+      coverUrl?: string | null;
       lastCheckedAt?: number | null;
       checkError?: string | null;
       sessions: Array<{

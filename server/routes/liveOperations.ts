@@ -17,6 +17,7 @@ interface ProbeResult {
   roomId: string | null;
   startTimeMs: number | null;
   title: string | null;
+  coverUrl: string | null;
   viewerCount: number;
   error?: string;
 }
@@ -27,6 +28,7 @@ interface StreamRuntimeState {
   currentStartedAt: number | null;
   viewerCount: number;
   title: string | null;
+  coverUrl: string | null;
   lastCheckedAt: number | null;
   checkError: string | null;
   consecutiveOffline: number;
@@ -83,6 +85,7 @@ export async function probeTikTokLiveStatus(uniqueId: string): Promise<ProbeResu
       roomId: null,
       startTimeMs: null,
       title: null,
+      coverUrl: null,
       viewerCount: 0,
       error: "Handle TikTok kosong",
     };
@@ -109,6 +112,7 @@ export async function probeTikTokLiveStatus(uniqueId: string): Promise<ProbeResu
         roomId: null,
         startTimeMs: null,
         title: null,
+        coverUrl: null,
         viewerCount: 0,
         error: `HTTP ${res.status}`,
       };
@@ -122,6 +126,7 @@ export async function probeTikTokLiveStatus(uniqueId: string): Promise<ProbeResu
         roomId: null,
         startTimeMs: null,
         title: null,
+        coverUrl: null,
         viewerCount: 0,
         error: `TikTok statusCode ${json?.statusCode ?? "unknown"}`,
       };
@@ -143,6 +148,12 @@ export async function probeTikTokLiveStatus(uniqueId: string): Promise<ProbeResu
       typeof liveRoom.title === "string" && liveRoom.title.trim()
         ? liveRoom.title.trim().slice(0, 480)
         : null;
+    const coverUrl =
+      (typeof liveRoom.squareCoverImg === "string" && liveRoom.squareCoverImg.trim()) ||
+      (typeof liveRoom.coverUrl === "string" && liveRoom.coverUrl.trim()) ||
+      (typeof user.avatarMedium === "string" && user.avatarMedium.trim()) ||
+      (typeof user.avatarLarger === "string" && user.avatarLarger.trim()) ||
+      null;
     const viewerCount = Math.max(0, Number(liveRoom.liveRoomStats?.userCount || 0) || 0);
 
     return {
@@ -152,6 +163,7 @@ export async function probeTikTokLiveStatus(uniqueId: string): Promise<ProbeResu
       roomId,
       startTimeMs,
       title,
+      coverUrl,
       viewerCount,
     };
   } catch (err: any) {
@@ -161,6 +173,7 @@ export async function probeTikTokLiveStatus(uniqueId: string): Promise<ProbeResu
       roomId: null,
       startTimeMs: null,
       title: null,
+      coverUrl: null,
       viewerCount: 0,
       error: err?.name === "AbortError" ? "Timeout" : String(err?.message || "Fetch error"),
     };
@@ -181,6 +194,7 @@ async function applyStreamProbeResult(
     currentStartedAt: null,
     viewerCount: 0,
     title: null,
+    coverUrl: null,
     lastCheckedAt: null,
     checkError: null,
     consecutiveOffline: 0,
@@ -328,6 +342,7 @@ async function applyStreamProbeResult(
       currentStartedAt: activeStartMs,
       viewerCount: probe.viewerCount,
       title: probe.title,
+      coverUrl: probe.coverUrl ?? prevState.coverUrl,
       lastCheckedAt: nowMs,
       checkError: null,
       consecutiveOffline: 0,
@@ -357,6 +372,7 @@ async function applyStreamProbeResult(
     currentStartedAt: shouldClose ? null : prevState.currentStartedAt,
     viewerCount: shouldClose ? 0 : prevState.viewerCount,
     title: shouldClose ? null : prevState.title,
+    coverUrl: probe.coverUrl ?? prevState.coverUrl,
     lastCheckedAt: nowMs,
     checkError: null,
     consecutiveOffline: nextOffline,
@@ -508,6 +524,7 @@ export function registerLiveOperationsRoutes(app: Express) {
           currentStartedAt: rt?.currentStartedAt ?? openSession?.startedAt ?? null,
           viewerCount: rt?.viewerCount ?? openSession?.viewerCount ?? 0,
           title: rt?.title ?? openSession?.title ?? null,
+          coverUrl: rt?.coverUrl ?? null,
           lastCheckedAt: rt?.lastCheckedAt ?? lastPolledAt ?? null,
           checkError: rt?.checkError ?? null,
           sessions,
@@ -571,6 +588,7 @@ export function registerLiveOperationsRoutes(app: Express) {
           roomId,
           startTimeMs,
           title,
+          coverUrl: req.body?.coverUrl ? String(req.body.coverUrl).trim() : null,
           viewerCount,
         },
         Date.now(),

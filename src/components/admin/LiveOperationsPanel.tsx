@@ -111,6 +111,8 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
   const [telemetryPolledAt, setTelemetryPolledAt] = useState<number | null>(null);
   const [isRefreshingTelemetry, setIsRefreshingTelemetry] = useState(false);
   const [expandedSessions, setExpandedSessions] = useState<Record<string, boolean>>({});
+  const [fitModeMap, setFitModeMap] = useState<Record<string, boolean>>({});
+  const [brokenCoverMap, setBrokenCoverMap] = useState<Record<string, boolean>>({});
 
   const todayYmd = useMemo(() => getLocalYMD(new Date()), []);
 
@@ -1032,6 +1034,10 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                     ? formatElapsedFromCheckIn(onAirHost?.checkInTime)
                     : null;
                 const isSessionsOpen = Boolean(expandedSessions[stream.id]);
+                const isFitMode = fitModeMap[stream.id] !== false;
+                const coverUrl =
+                  telemetry?.coverUrl && !brokenCoverMap[stream.id] ? telemetry.coverUrl : null;
+                const displayTimerText = actualDurationText || (fallbackElapsedText ? `IN ${fallbackElapsedText}` : null);
                 const initials = String(stream.name || "LV")
                   .trim()
                   .split(/\s+/)
@@ -1043,142 +1049,219 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                 return (
                   <div
                     key={stream.id}
-                    className="bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-indigo-300/80 transition-all p-3 flex flex-col justify-between gap-2.5"
+                    className="bg-white rounded-2xl border border-indigo-200/80 shadow-xs hover:shadow-md hover:border-indigo-300 transition-all p-3 flex flex-col justify-between gap-2.5"
                   >
                     <div className="space-y-2.5">
-                      {/* Card Top Badges */}
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 ${
-                            stream.platform === "shopee"
-                              ? "bg-orange-500 text-white"
-                              : "bg-slate-900 text-white"
-                          }`}
-                        >
-                          <span>{stream.platform === "shopee" ? "S" : "♪"}</span>
-                          <span>{stream.platform}</span>
-                        </span>
+                      {/* LiveWatch-style Card Top Header */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-7 h-7 rounded-lg text-xs font-black inline-flex items-center justify-center shrink-0 shadow-2xs ${
+                              stream.platform === "shopee"
+                                ? "bg-orange-500 text-white"
+                                : "bg-slate-900 text-white"
+                            }`}
+                          >
+                            {stream.platform === "shopee" ? "S" : "♪"}
+                          </span>
+                          <h4
+                            title={stream.name}
+                            className="text-sm font-black text-slate-900 truncate leading-tight"
+                          >
+                            {stream.name}
+                          </h4>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFitModeMap((prev) => ({
+                                ...prev,
+                                [stream.id]: !(prev[stream.id] !== false),
+                              }))
+                            }
+                            title={isFitMode ? "Mode Fit aktif (klik untuk Fill)" : "Mode Fill aktif (klik untuk Fit)"}
+                            className={`h-7 px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                              isFitMode
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                                : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100"
+                            }`}
+                          >
+                            {isFitMode ? "Fit" : "Fill"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleManualRefreshTelemetry}
+                            disabled={isRefreshingTelemetry}
+                            title="Refresh status live & durasi aktual"
+                            className="w-7 h-7 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-slate-100 text-slate-600 inline-flex items-center justify-center cursor-pointer transition-colors disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${isRefreshingTelemetry ? "animate-spin" : ""}`}
+                            />
+                          </button>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleActive(stream.id)}
+                              title="Sembunyikan layar dari wall monitoring"
+                              className="w-7 h-7 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-slate-500 inline-flex items-center justify-center cursor-pointer transition-colors"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Visual Live Preview Stage (LiveWatch Overlay Style) */}
+                      <div
+                        className={`relative rounded-xl overflow-hidden aspect-[16/10] flex flex-col items-center justify-center ${
+                          coverUrl
+                            ? "bg-slate-900"
+                            : stream.platform === "shopee"
+                              ? isOnAirVisual
+                                ? "bg-gradient-to-br from-orange-500 via-rose-500 to-amber-500"
+                                : "bg-gradient-to-br from-orange-100 via-amber-50 to-rose-100"
+                              : isOnAirVisual
+                                ? "bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600"
+                                : isEndedDuringShift
+                                  ? "bg-gradient-to-br from-rose-100 via-amber-50 to-orange-100"
+                                  : isCheckedInNotLive
+                                    ? "bg-gradient-to-br from-amber-100 via-slate-50 to-indigo-100"
+                                    : "bg-gradient-to-br from-slate-100 via-indigo-50 to-violet-100"
+                        }`}
+                      >
+                        {coverUrl ? (
+                          <>
+                            {isFitMode && (
+                              <img
+                                src={coverUrl}
+                                alt=""
+                                aria-hidden="true"
+                                referrerPolicy="no-referrer"
+                                className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45"
+                              />
+                            )}
+                            <img
+                              src={coverUrl}
+                              alt={stream.name}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setBrokenCoverMap((prev) => ({ ...prev, [stream.id]: true }))
+                              }
+                              className={`relative z-0 w-full h-full ${
+                                isFitMode ? "object-contain" : "object-cover"
+                              } ${!isOnAirVisual ? "opacity-70 grayscale-[25%]" : ""}`}
+                            />
+                            <div className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-slate-950/45 to-transparent pointer-events-none" />
+                          </>
+                        ) : (
+                          <>
+                            <div
+                              className={`w-11 h-11 rounded-2xl flex items-center justify-center text-base font-black tracking-tight shadow-sm mt-4 ${
+                                isOnAirVisual
+                                  ? "bg-white/20 text-white backdrop-blur-xs border border-white/30"
+                                  : "bg-white/80 text-slate-600 border border-slate-200/70"
+                              }`}
+                            >
+                              {initials || "LV"}
+                            </div>
+                            <span
+                              className={`mt-1 text-[10px] font-bold ${
+                                isOnAirVisual
+                                  ? "text-white/95"
+                                  : isEndedDuringShift
+                                    ? "text-rose-700"
+                                    : isCheckedInNotLive
+                                      ? "text-amber-700"
+                                      : "text-slate-500"
+                              }`}
+                            >
+                              {isActualLive
+                                ? "Live Aktual Terdeteksi"
+                                : isEndedDuringShift
+                                  ? "Live Berhenti (End Live)"
+                                  : isCheckedInNotLive
+                                    ? "Check-in, Belum Live"
+                                    : isCheckedIn
+                                      ? "Sedang On-Air"
+                                      : isScheduled
+                                        ? "Terjadwal Hari Ini"
+                                        : "Standby"}
+                            </span>
+                          </>
+                        )}
+
+                        {/* Top Overlay Bar: Left Viewer Pill | Right Timer + LIVE Pill */}
+                        <div className="absolute top-2 inset-x-2 z-10 flex items-center justify-between gap-1.5">
+                          {isActualLive ? (
+                            <span
+                              title="Jumlah penonton saat ini"
+                              className="px-2 py-0.5 rounded-full bg-slate-900/80 backdrop-blur-xs text-white text-[10.5px] font-bold inline-flex items-center gap-1 shadow-sm"
+                            >
+                              <Eye className="w-3 h-3 text-amber-300" />
+                              <span>{telemetry?.viewerCount ?? 0}</span>
+                            </span>
+                          ) : (
+                            <span />
+                          )}
+
+                          <div className="inline-flex items-center gap-1 ml-auto">
+                            {displayTimerText && (
+                              <span
+                                title={
+                                  actualDurationText
+                                    ? "Durasi live aktual kumulatif pada range shift ini"
+                                    : "Durasi sejak check-in"
+                                }
+                                className="px-2 py-0.5 rounded-md bg-slate-900/85 backdrop-blur-xs text-white text-[10.5px] font-mono font-bold tracking-tight shadow-sm"
+                              >
+                                {displayTimerText}
+                              </span>
+                            )}
+
+                            {isActualLive ? (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white text-[10px] font-black tracking-wide inline-flex items-center gap-1 shadow-sm">
+                                <span className="text-[8px] leading-none">▶</span>
+                                <span>LIVE</span>
+                              </span>
+                            ) : isEndedDuringShift ? (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-600/90 text-white text-[10px] font-bold shadow-xs">
+                                End Live
+                              </span>
+                            ) : isCheckedInNotLive ? (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-bold shadow-xs">
+                                Belum Live
+                              </span>
+                            ) : isCheckedIn ? (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white text-[10px] font-black tracking-wide inline-flex items-center gap-1 shadow-sm">
+                                <span className="text-[8px] leading-none">▶</span>
+                                <span>LIVE</span>
+                              </span>
+                            ) : isScheduled ? (
+                              <span className="px-2 py-0.5 rounded-md bg-indigo-600/90 text-white text-[10px] font-bold shadow-xs">
+                                Terjadwal
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-800/80 text-slate-100 text-[10px] font-bold">
+                                Standby
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Handle + Studio Row */}
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="text-[11px] font-mono text-slate-400 truncate">
+                          {stream.handleOrId || stream.url}
+                        </div>
                         {stream.studio && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold truncate">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold truncate shrink-0">
                             {stream.studio}
                           </span>
                         )}
-                      </div>
-
-                      {/* Visual Live Preview Stage */}
-                      <div
-                        className={`relative rounded-xl overflow-hidden aspect-[16/10] flex flex-col items-center justify-center pb-5 ${
-                          stream.platform === "shopee"
-                            ? isOnAirVisual
-                              ? "bg-gradient-to-br from-orange-500 via-rose-500 to-amber-500"
-                              : "bg-gradient-to-br from-orange-100 via-amber-50 to-rose-100"
-                            : isOnAirVisual
-                              ? "bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600"
-                              : isEndedDuringShift
-                                ? "bg-gradient-to-br from-rose-100 via-amber-50 to-orange-100"
-                                : isCheckedInNotLive
-                                  ? "bg-gradient-to-br from-amber-100 via-slate-50 to-indigo-100"
-                                  : "bg-gradient-to-br from-slate-100 via-indigo-50 to-violet-100"
-                        }`}
-                      >
-                        <div
-                          className={`w-11 h-11 rounded-2xl flex items-center justify-center text-base font-black tracking-tight shadow-sm ${
-                            isOnAirVisual
-                              ? "bg-white/20 text-white backdrop-blur-xs border border-white/30"
-                              : "bg-white/80 text-slate-600 border border-slate-200/70"
-                          }`}
-                        >
-                          {initials || "LV"}
-                        </div>
-                        <span
-                          className={`mt-1 text-[10px] font-bold ${
-                            isOnAirVisual
-                              ? "text-white/95"
-                              : isEndedDuringShift
-                                ? "text-rose-700"
-                                : isCheckedInNotLive
-                                  ? "text-amber-700"
-                                  : "text-slate-500"
-                          }`}
-                        >
-                          {isActualLive
-                            ? "Live Aktual Terdeteksi"
-                            : isEndedDuringShift
-                              ? "Live Berhenti (End Live)"
-                              : isCheckedInNotLive
-                                ? "Check-in, Belum Live"
-                                : isCheckedIn
-                                  ? "Sedang On-Air"
-                                  : isScheduled
-                                    ? "Terjadwal Hari Ini"
-                                    : "Standby"}
-                        </span>
-
-                        {/* Top-Right LIVE / Status Pill */}
-                        <div className="absolute top-2 right-2">
-                          {isActualLive ? (
-                            <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[9.5px] font-black tracking-wider inline-flex items-center gap-1 shadow-sm">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                              LIVE
-                              {telemetry?.viewerCount && telemetry.viewerCount > 0
-                                ? ` · ${telemetry.viewerCount}`
-                                : ""}
-                            </span>
-                          ) : isEndedDuringShift ? (
-                            <span className="px-2 py-0.5 rounded-full bg-rose-600/90 text-white text-[9.5px] font-bold shadow-xs">
-                              End Live
-                            </span>
-                          ) : isCheckedInNotLive ? (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9.5px] font-bold shadow-xs">
-                              Belum Live
-                            </span>
-                          ) : isCheckedIn ? (
-                            <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[9.5px] font-black tracking-wider inline-flex items-center gap-1 shadow-sm">
-                              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                              LIVE
-                            </span>
-                          ) : isScheduled ? (
-                            <span className="px-2 py-0.5 rounded-full bg-indigo-600/90 text-white text-[9.5px] font-bold shadow-xs">
-                              Terjadwal
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-full bg-slate-800/75 text-slate-100 text-[9.5px] font-bold">
-                              Standby
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Bottom-Left Actual Shift Live Duration Pill */}
-                        {actualDurationText ? (
-                          <span
-                            title="Durasi live aktual kumulatif pada range shift ini"
-                            className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/80 backdrop-blur-xs text-white text-[10px] font-mono font-bold inline-flex items-center gap-1.5"
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                isActualLive ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
-                              }`}
-                            />
-                            {actualDurationText}
-                          </span>
-                        ) : fallbackElapsedText ? (
-                          <span
-                            title="Durasi sejak check-in (belum ada deteksi platform)"
-                            className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/75 backdrop-blur-xs text-white text-[10px] font-mono font-bold"
-                          >
-                            IN {fallbackElapsedText}
-                          </span>
-                        ) : null}
-                      </div>
-
-                      {/* Account Name + Handle */}
-                      <div className="min-w-0">
-                        <h4 className="text-sm font-black text-slate-900 truncate leading-tight">
-                          {stream.name}
-                        </h4>
-                        <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
-                          {stream.handleOrId || stream.url}
-                        </div>
                       </div>
 
                       {/* Host & Shift Details */}
