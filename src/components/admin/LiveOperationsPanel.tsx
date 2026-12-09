@@ -17,14 +17,24 @@ import {
   Users,
   Download,
   Settings,
+  RefreshCw,
+  RotateCcw,
+  PowerOff,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import type { AttendanceLog, ShiftSchedule } from "../../types";
-import { settingsApi } from "../../api";
+import { liveOperationsApi, settingsApi } from "../../api";
 import {
   LIVE_OPERATIONS_SETTING_KEY,
   type LiveOperationStream,
   type LiveStreamPlatform,
+  type StreamLiveTelemetry,
+  computeShiftLiveSummary,
   detectStreamPlatformFromUrl,
+  formatClockHM,
+  formatDurationHMS,
+  formatDurationShort,
   normalizeLiveOperationStreams,
   normalizeLiveStreamUrl,
   resolveOnAirHostForStream,
@@ -97,8 +107,58 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
     name?: string;
     updatedAt?: string;
   } | null>(null);
+  const [telemetryMap, setTelemetryMap] = useState<Record<string, StreamLiveTelemetry>>({});
+  const [telemetryPolledAt, setTelemetryPolledAt] = useState<number | null>(null);
+  const [isRefreshingTelemetry, setIsRefreshingTelemetry] = useState(false);
+  const [expandedSessions, setExpandedSessions] = useState<Record<string, boolean>>({});
 
   const todayYmd = useMemo(() => getLocalYMD(new Date()), []);
+
+  const fetchTelemetry = async (silent = false) => {
+    if (!silent) setIsRefreshingTelemetry(true);
+    try {
+      const res = await liveOperationsApi.getTelemetry(todayYmd);
+      if (res && res.streams) {
+        setTelemetryMap(res.streams);
+        setTelemetryPolledAt(res.polledAt ?? Date.now());
+      }
+    } catch {
+      // Ignore transient telemetry fetch errors
+    } finally {
+      if (!silent) setIsRefreshingTelemetry(false);
+    }
+  };
+
+  const handleManualRefreshTelemetry = async () => {
+    setIsRefreshingTelemetry(true);
+    try {
+      await liveOperationsApi.pollNow().catch(() => {});
+      await fetchTelemetry(true);
+    } finally {
+      setIsRefreshingTelemetry(false);
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await liveOperationsApi.getTelemetry(todayYmd);
+        if (!cancelled && res && res.streams) {
+          setTelemetryMap(res.streams);
+          setTelemetryPolledAt(res.polledAt ?? Date.now());
+        }
+      } catch {
+        // Ignore transient errors
+      }
+    };
+    load();
+    const interval = setInterval(load, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [todayYmd]);
 
   useEffect(() => {
     let cancelled = false;
@@ -304,11 +364,19 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
     [enrichedStreams],
   );
 
+  const actualLiveCount = useMemo(
+    () =>
+      enrichedStreams.filter(
+        (e) => e.stream.isActive && Boolean(telemetryMap[e.stream.id]?.isLive),
+      ).length,
+    [enrichedStreams, telemetryMap],
+  );
+
   useEffect(() => {
-    if (onAirCount === 0) return;
+    if (onAirCount === 0 && actualLiveCount === 0) return;
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [onAirCount]);
+  }, [onAirCount, actualLiveCount]);
 
   const formatElapsedFromCheckIn = (checkInTime?: string): string | null => {
     if (!checkInTime) return null;
@@ -361,6 +429,10 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <span className="px-3.5 py-1.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200/80 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs">
+            <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+            {actualLiveCount} Live Aktual
+          </span>
           <span className="px-3.5 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             {onAirCount} Host On-Air
@@ -898,6 +970,23 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                   </button>
                 ))}
               </div>
+
+              <button
+                type="button"
+                onClick={handleManualRefreshTelemetry}
+                disabled={isRefreshingTelemetry}
+                title="Deteksi ulang status live aktual dari platform"
+                className="h-8 px-2.5 rounded-xl border border-indigo-200 bg-indigo-50/80 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isRefreshingTelemetry ? "animate-spin" : ""}`}
+                />
+                <span>
+                  {telemetryPolledAt
+                    ? `Sync ${formatClockHM(telemetryPolledAt)}`
+                    : "Cek Live"}
+                </span>
+              </button>
             </div>
           </div>
 
@@ -915,9 +1004,34 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
           ) : (
             <div className={`grid ${gridColsClass} gap-3.5`}>
               {filteredActiveStreams.map(({ stream, onAirHost }) => {
-                const isOnAir = onAirHost?.status === "on_air";
+                const isCheckedIn = onAirHost?.status === "on_air";
                 const isScheduled = onAirHost?.status === "scheduled";
-                const elapsedText = isOnAir ? formatElapsedFromCheckIn(onAirHost?.checkInTime) : null;
+                const telemetry = telemetryMap[stream.id];
+                const shiftSummary = computeShiftLiveSummary(
+                  telemetry,
+                  onAirHost?.shiftHours,
+                  todayYmd,
+                  nowMs,
+                  onAirHost?.checkInTime,
+                );
+                const hasActualDetection =
+                  shiftSummary.hasTelemetry && (stream.platform === "tiktok" || shiftSummary.sessionCount > 0);
+                const isActualLive = shiftSummary.isCurrentlyLive;
+                const isOnAirVisual = hasActualDetection ? isActualLive : isCheckedIn;
+                const isEndedDuringShift =
+                  hasActualDetection && !isActualLive && shiftSummary.endLiveCount > 0;
+                const isCheckedInNotLive =
+                  hasActualDetection && !isActualLive && isCheckedIn && shiftSummary.endLiveCount === 0;
+
+                const actualDurationText =
+                  hasActualDetection && (shiftSummary.totalLiveMs > 0 || isActualLive)
+                    ? formatDurationHMS(shiftSummary.totalLiveMs)
+                    : null;
+                const fallbackElapsedText =
+                  !hasActualDetection && isCheckedIn
+                    ? formatElapsedFromCheckIn(onAirHost?.checkInTime)
+                    : null;
+                const isSessionsOpen = Boolean(expandedSessions[stream.id]);
                 const initials = String(stream.name || "LV")
                   .trim()
                   .split(/\s+/)
@@ -953,19 +1067,23 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
 
                       {/* Visual Live Preview Stage */}
                       <div
-                        className={`relative rounded-xl overflow-hidden aspect-[16/10] flex flex-col items-center justify-center ${
+                        className={`relative rounded-xl overflow-hidden aspect-[16/10] flex flex-col items-center justify-center pb-5 ${
                           stream.platform === "shopee"
-                            ? isOnAir
+                            ? isOnAirVisual
                               ? "bg-gradient-to-br from-orange-500 via-rose-500 to-amber-500"
                               : "bg-gradient-to-br from-orange-100 via-amber-50 to-rose-100"
-                            : isOnAir
+                            : isOnAirVisual
                               ? "bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600"
-                              : "bg-gradient-to-br from-slate-100 via-indigo-50 to-violet-100"
+                              : isEndedDuringShift
+                                ? "bg-gradient-to-br from-rose-100 via-amber-50 to-orange-100"
+                                : isCheckedInNotLive
+                                  ? "bg-gradient-to-br from-amber-100 via-slate-50 to-indigo-100"
+                                  : "bg-gradient-to-br from-slate-100 via-indigo-50 to-violet-100"
                         }`}
                       >
                         <div
-                          className={`w-12 h-12 rounded-2xl flex items-center justify-center text-base font-black tracking-tight shadow-sm ${
-                            isOnAir
+                          className={`w-11 h-11 rounded-2xl flex items-center justify-center text-base font-black tracking-tight shadow-sm ${
+                            isOnAirVisual
                               ? "bg-white/20 text-white backdrop-blur-xs border border-white/30"
                               : "bg-white/80 text-slate-600 border border-slate-200/70"
                           }`}
@@ -973,20 +1091,48 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                           {initials || "LV"}
                         </div>
                         <span
-                          className={`mt-1.5 text-[10px] font-bold ${
-                            isOnAir ? "text-white/90" : "text-slate-500"
+                          className={`mt-1 text-[10px] font-bold ${
+                            isOnAirVisual
+                              ? "text-white/95"
+                              : isEndedDuringShift
+                                ? "text-rose-700"
+                                : isCheckedInNotLive
+                                  ? "text-amber-700"
+                                  : "text-slate-500"
                           }`}
                         >
-                          {isOnAir
-                            ? "Sedang On-Air"
-                            : isScheduled
-                              ? "Terjadwal Hari Ini"
-                              : "Standby"}
+                          {isActualLive
+                            ? "Live Aktual Terdeteksi"
+                            : isEndedDuringShift
+                              ? "Live Berhenti (End Live)"
+                              : isCheckedInNotLive
+                                ? "Check-in, Belum Live"
+                                : isCheckedIn
+                                  ? "Sedang On-Air"
+                                  : isScheduled
+                                    ? "Terjadwal Hari Ini"
+                                    : "Standby"}
                         </span>
 
                         {/* Top-Right LIVE / Status Pill */}
                         <div className="absolute top-2 right-2">
-                          {isOnAir ? (
+                          {isActualLive ? (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[9.5px] font-black tracking-wider inline-flex items-center gap-1 shadow-sm">
+                              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                              LIVE
+                              {telemetry?.viewerCount && telemetry.viewerCount > 0
+                                ? ` · ${telemetry.viewerCount}`
+                                : ""}
+                            </span>
+                          ) : isEndedDuringShift ? (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-600/90 text-white text-[9.5px] font-bold shadow-xs">
+                              End Live
+                            </span>
+                          ) : isCheckedInNotLive ? (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9.5px] font-bold shadow-xs">
+                              Belum Live
+                            </span>
+                          ) : isCheckedIn ? (
                             <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[9.5px] font-black tracking-wider inline-flex items-center gap-1 shadow-sm">
                               <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                               LIVE
@@ -1002,12 +1148,27 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                           )}
                         </div>
 
-                        {/* Bottom-Left Elapsed Live Duration Pill */}
-                        {elapsedText && (
-                          <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/75 backdrop-blur-xs text-white text-[10px] font-mono font-bold">
-                            {elapsedText}
+                        {/* Bottom-Left Actual Shift Live Duration Pill */}
+                        {actualDurationText ? (
+                          <span
+                            title="Durasi live aktual kumulatif pada range shift ini"
+                            className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/80 backdrop-blur-xs text-white text-[10px] font-mono font-bold inline-flex items-center gap-1.5"
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isActualLive ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+                              }`}
+                            />
+                            {actualDurationText}
                           </span>
-                        )}
+                        ) : fallbackElapsedText ? (
+                          <span
+                            title="Durasi sejak check-in (belum ada deteksi platform)"
+                            className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/75 backdrop-blur-xs text-white text-[10px] font-mono font-bold"
+                          >
+                            IN {fallbackElapsedText}
+                          </span>
+                        ) : null}
                       </div>
 
                       {/* Account Name + Handle */}
@@ -1041,6 +1202,119 @@ export const LiveOperationsPanel: React.FC<LiveOperationsPanelProps> = ({
                       ) : (
                         <div className="text-[11px] text-slate-400 italic py-1">
                           Belum ada host check-in hari ini.
+                        </div>
+                      )}
+
+                      {/* Actual Live Shift Telemetry Metrics */}
+                      {hasActualDetection && (
+                        <div className="rounded-xl bg-slate-50/90 border border-slate-200/80 p-2 space-y-1.5">
+                          <div className="grid grid-cols-3 gap-1 text-center">
+                            <div className="bg-white rounded-lg border border-slate-100 py-1 px-1">
+                              <div className="text-[9px] font-bold uppercase tracking-wide text-slate-400">
+                                Aktual Live
+                              </div>
+                              <div className="text-[11px] font-mono font-black text-indigo-700 leading-tight mt-0.5">
+                                {formatDurationShort(shiftSummary.totalLiveMs)}
+                              </div>
+                              <div className="text-[9px] font-mono text-slate-400 truncate">
+                                {shiftSummary.firstLiveStartAt
+                                  ? `Mulai ${formatClockHM(shiftSummary.firstLiveStartAt)}`
+                                  : "Belum live"}
+                              </div>
+                            </div>
+
+                            <div className="bg-white rounded-lg border border-slate-100 py-1 px-1">
+                              <div className="text-[9px] font-bold uppercase tracking-wide text-slate-400 inline-flex items-center gap-0.5">
+                                <PowerOff className="w-2.5 h-2.5" />
+                                End Live
+                              </div>
+                              <div
+                                className={`text-[11px] font-mono font-black leading-tight mt-0.5 ${
+                                  shiftSummary.endLiveCount > 0
+                                    ? "text-rose-600"
+                                    : "text-slate-600"
+                                }`}
+                              >
+                                {shiftSummary.endLiveCount}x
+                              </div>
+                              <div className="text-[9px] text-slate-400 truncate">
+                                {shiftSummary.lastEndedAt
+                                  ? `Akhir ${formatClockHM(shiftSummary.lastEndedAt)}`
+                                  : "di shift"}
+                              </div>
+                            </div>
+
+                            <div className="bg-white rounded-lg border border-slate-100 py-1 px-1">
+                              <div className="text-[9px] font-bold uppercase tracking-wide text-slate-400 inline-flex items-center gap-0.5">
+                                <RotateCcw className="w-2.5 h-2.5" />
+                                Mulai Lagi
+                              </div>
+                              <div
+                                className={`text-[11px] font-mono font-black leading-tight mt-0.5 ${
+                                  shiftSummary.restartCount > 0
+                                    ? "text-amber-600"
+                                    : "text-slate-600"
+                                }`}
+                              >
+                                {shiftSummary.restartCount}x
+                              </div>
+                              <div className="text-[9px] text-slate-400 truncate">
+                                {shiftSummary.sessionCount} sesi
+                              </div>
+                            </div>
+                          </div>
+
+                          {shiftSummary.sessions.length > 0 && (
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedSessions((prev) => ({
+                                    ...prev,
+                                    [stream.id]: !prev[stream.id],
+                                  }))
+                                }
+                                className="w-full flex items-center justify-between px-1.5 py-0.5 text-[10px] font-bold text-slate-500 hover:text-indigo-600 cursor-pointer transition-colors"
+                              >
+                                <span>
+                                  Riwayat sesi shift ({shiftSummary.sessionCount})
+                                </span>
+                                {isSessionsOpen ? (
+                                  <ChevronUp className="w-3 h-3" />
+                                ) : (
+                                  <ChevronDown className="w-3 h-3" />
+                                )}
+                              </button>
+                              {isSessionsOpen && (
+                                <div className="mt-1 space-y-1 border-t border-slate-200/70 pt-1">
+                                  {shiftSummary.sessions.map((ses, idx) => (
+                                    <div
+                                      key={ses.id}
+                                      className="flex items-center justify-between text-[10px] font-mono px-1 text-slate-600"
+                                    >
+                                      <span className="truncate">
+                                        S{idx + 1}: {formatClockHM(ses.startedAt)}–
+                                        {ses.status === "live"
+                                          ? "LIVE"
+                                          : ses.endedAt
+                                            ? formatClockHM(ses.endedAt)
+                                            : "-"}
+                                      </span>
+                                      <span
+                                        className={`font-bold shrink-0 ml-1 ${
+                                          ses.status === "live"
+                                            ? "text-emerald-600"
+                                            : "text-slate-500"
+                                        }`}
+                                      >
+                                        {formatDurationShort(ses.durationMs)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

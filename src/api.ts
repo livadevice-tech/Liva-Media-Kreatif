@@ -678,3 +678,51 @@ export const signaturesApi = {
     return res.json();
   },
 };
+
+// ==================================================================
+// LIVE OPERATIONS TELEMETRY API
+// ==================================================================
+export interface LiveOperationsTelemetryResponse {
+  polledAt: number | null;
+  pollIntervalMs: number;
+  streams: Record<
+    string,
+    {
+      streamId: string;
+      isLive: boolean;
+      currentRoomId?: string | null;
+      currentStartedAt?: number | null;
+      viewerCount?: number;
+      title?: string | null;
+      lastCheckedAt?: number | null;
+      checkError?: string | null;
+      sessions: Array<{
+        id: string;
+        streamId: string;
+        platform: "tiktok" | "shopee";
+        handleOrId?: string;
+        roomId?: string | null;
+        status: "live" | "ended";
+        startedAt: number;
+        endedAt: number | null;
+        lastSeenAt: number;
+        title?: string | null;
+        viewerCount?: number;
+        source?: string;
+      }>;
+    }
+  >;
+}
+
+export const liveOperationsApi = {
+  getTelemetry: (dateYmd?: string) => {
+    const q = dateYmd ? `?date=${encodeURIComponent(dateYmd)}` : "";
+    return request<LiveOperationsTelemetryResponse>("GET", `/live-operations/telemetry${q}`);
+  },
+  pollNow: () =>
+    request<{ ok: boolean; throttled?: boolean; polledAt?: number; checkedCount?: number }>(
+      "POST",
+      "/live-operations/poll-now",
+      {},
+    ),
+};

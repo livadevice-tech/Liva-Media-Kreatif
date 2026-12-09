@@ -36,6 +36,10 @@ import { registerOvertimeRoutes } from "./server/routes/overtimes";
 import { registerHostRequestRoutes } from "./server/routes/hostRequests";
 import { registerSignatureRoutes } from "./server/routes/signatures";
 import { registerLivaStudioRoutes } from "./server/routes/livaStudio";
+import {
+  registerLiveOperationsRoutes,
+  startLiveOperationsPoller,
+} from "./server/routes/liveOperations";
 import { validateProductionConfig } from "./server/productionConfig";
 
 dns.setDefaultResultOrder('ipv4first');
@@ -263,6 +267,7 @@ registerOvertimeRoutes(app);
 registerHostRequestRoutes(app);
 registerSignatureRoutes(app);
 registerLivaStudioRoutes(app);
+registerLiveOperationsRoutes(app);
 
 // ==================================================================
 // Lazy-initialized Gemini Client
@@ -1532,6 +1537,33 @@ async function runMigrations() {
     console.warn('Migration attendance_checkout_photos warning:', e?.message);
   }
 
+  // Live operations actual stream sessions table (tracks actual live start/end & restarts per stream)
+  try {
+    await execute(`
+      CREATE TABLE IF NOT EXISTS live_operation_sessions (
+        id VARCHAR(120) PRIMARY KEY,
+        stream_id VARCHAR(120) NOT NULL,
+        platform VARCHAR(20) NOT NULL,
+        handle_or_id VARCHAR(255) NULL,
+        room_id VARCHAR(120) NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'live',
+        started_at BIGINT NOT NULL,
+        ended_at BIGINT NULL,
+        last_seen_at BIGINT NOT NULL,
+        title VARCHAR(500) NULL,
+        viewer_count INT DEFAULT 0,
+        source VARCHAR(30) NOT NULL DEFAULT 'tiktok_api',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_los_stream_time (stream_id, started_at),
+        INDEX idx_los_status (status)
+      )
+    `, []);
+    console.log('✅ Migration: Tabel live_operation_sessions dipastikan ada.');
+  } catch (e: any) {
+    console.warn('Migration live_operation_sessions warning:', e?.message);
+  }
+
   // Role & editable_tabs columns on admin_accounts
   const adminRoleCols: Array<{ col: string; def: string }> = [
     { col: "role", def: "VARCHAR(50) DEFAULT 'admin'" },
@@ -1646,6 +1678,7 @@ async function bootstrap() {
   await runMigrations();
   await backfillProofImages();
   await backfillHostPlainPasswords();
+  startLiveOperationsPoller();
 
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({

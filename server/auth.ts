@@ -140,7 +140,8 @@ function getAdminRequiredTabs(path: string): readonly string[] | null {
   }
   if (
     isPathUnder(path, "/settings/liva_live_operations_streams") ||
-    isPathUnder(path, "/settings/liva_livewatch_download_links")
+    isPathUnder(path, "/settings/liva_livewatch_download_links") ||
+    isPathUnder(path, "/live-operations")
   ) {
     return ["live_operations", "dashboard_utama", "settings"];
   }

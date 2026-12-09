@@ -25,6 +25,59 @@ export interface OnAirHostInfo {
   status: "on_air" | "scheduled";
 }
 
+export interface LiveOperationSessionRecord {
+  id: string;
+  streamId: string;
+  platform: LiveStreamPlatform;
+  handleOrId?: string;
+  roomId?: string | null;
+  status: "live" | "ended";
+  startedAt: number;
+  endedAt: number | null;
+  lastSeenAt: number;
+  title?: string | null;
+  viewerCount?: number;
+  source?: string;
+}
+
+export interface StreamLiveTelemetry {
+  streamId: string;
+  isLive: boolean;
+  currentRoomId?: string | null;
+  currentStartedAt?: number | null;
+  viewerCount?: number;
+  title?: string | null;
+  lastCheckedAt?: number | null;
+  checkError?: string | null;
+  sessions: LiveOperationSessionRecord[];
+}
+
+export interface ShiftLiveSessionSlice {
+  id: string;
+  roomId?: string | null;
+  status: "live" | "ended";
+  startedAt: number;
+  endedAt: number | null;
+  clippedStartAt: number;
+  clippedEndAt: number;
+  durationMs: number;
+}
+
+export interface ShiftLiveSummary {
+  hasTelemetry: boolean;
+  isCurrentlyLive: boolean;
+  shiftStartMs: number | null;
+  shiftEndMs: number | null;
+  totalLiveMs: number;
+  sessionCount: number;
+  endLiveCount: number;
+  restartCount: number;
+  firstLiveStartAt: number | null;
+  lastLiveStartAt: number | null;
+  lastEndedAt: number | null;
+  sessions: ShiftLiveSessionSlice[];
+}
+
 export const LIVE_OPERATIONS_SETTING_KEY = "liva_live_operations_streams";
 
 export function detectStreamPlatformFromUrl(rawUrl: string): LiveStreamPlatform | null {
@@ -228,4 +281,226 @@ export function resolveOnAirHostForStream(
   }
 
   return null;
+}
+
+export function extractTikTokUniqueId(
+  stream: Pick<LiveOperationStream, "platform" | "handleOrId" | "url">,
+): string | null {
+  if (stream.platform !== "tiktok") return null;
+  const fromHandle = String(stream.handleOrId || "").trim();
+  if (fromHandle && !fromHandle.includes("/") && !fromHandle.includes(".")) {
+    const clean = fromHandle.replace(/^@+/, "").trim();
+    if (clean) return clean;
+  }
+  const fromUrl = String(stream.url || fromHandle || "").trim();
+  const match = fromUrl.match(/tiktok\.com\/@([^/?#]+)/i);
+  if (match && match[1]) return match[1].trim();
+  return null;
+}
+
+export function resolveShiftWindowBounds(
+  todayYmd: string,
+  shiftHours?: string,
+  checkInTime?: string,
+  nowMs: number = Date.now(),
+): { shiftStartMs: number; shiftEndMs: number; isFromShift: boolean } | null {
+  const dateParts = String(todayYmd || "")
+    .split("T")[0]
+    .split("-")
+    .map(Number);
+  if (
+    dateParts.length !== 3 ||
+    !Number.isFinite(dateParts[0]) ||
+    !Number.isFinite(dateParts[1]) ||
+    !Number.isFinite(dateParts[2])
+  ) {
+    return null;
+  }
+
+  const dayStartMs = new Date(
+    dateParts[0],
+    dateParts[1] - 1,
+    dateParts[2],
+    0,
+    0,
+    0,
+    0,
+  ).getTime();
+
+  const win = parseShiftWindowMinutes(shiftHours);
+  if (win) {
+    let shiftStartMs = dayStartMs + win.startMin * 60_000;
+    let shiftEndMs = dayStartMs + win.endMin * 60_000;
+    // Overnight shift adjustment if nowMs is early morning of the same date
+    if (win.endMin > 24 * 60 && nowMs < shiftStartMs - 6 * 3600_000) {
+      shiftStartMs -= 24 * 3600_000;
+      shiftEndMs -= 24 * 3600_000;
+    }
+    return { shiftStartMs, shiftEndMs, isFromShift: true };
+  }
+
+  const checkInMin = parseClockToMinutes(checkInTime);
+  if (checkInMin >= 0) {
+    return {
+      shiftStartMs: dayStartMs + checkInMin * 60_000,
+      shiftEndMs: dayStartMs + 24 * 3600_000,
+      isFromShift: false,
+    };
+  }
+
+  return {
+    shiftStartMs: dayStartMs,
+    shiftEndMs: dayStartMs + 24 * 3600_000,
+    isFromShift: false,
+  };
+}
+
+/**
+ * Computes actual cumulative live duration, end-live count, and restart count
+ * strictly bounded by the host's shift range.
+ */
+export function computeShiftLiveSummary(
+  telemetry: StreamLiveTelemetry | null | undefined,
+  shiftHours: string | undefined,
+  todayYmd: string,
+  nowMs: number = Date.now(),
+  checkInTime?: string,
+): ShiftLiveSummary {
+  const bounds = resolveShiftWindowBounds(todayYmd, shiftHours, checkInTime, nowMs);
+  if (!telemetry) {
+    return {
+      hasTelemetry: false,
+      isCurrentlyLive: false,
+      shiftStartMs: bounds?.shiftStartMs ?? null,
+      shiftEndMs: bounds?.shiftEndMs ?? null,
+      totalLiveMs: 0,
+      sessionCount: 0,
+      endLiveCount: 0,
+      restartCount: 0,
+      firstLiveStartAt: null,
+      lastLiveStartAt: null,
+      lastEndedAt: null,
+      sessions: [],
+    };
+  }
+
+  const hasTelemetry =
+    Boolean(telemetry.lastCheckedAt) ||
+    telemetry.isLive ||
+    (Array.isArray(telemetry.sessions) && telemetry.sessions.length > 0);
+
+  const shiftStartMs = bounds?.shiftStartMs ?? null;
+  const shiftEndMs = bounds?.shiftEndMs ?? null;
+
+  const sortedSessions = [...(telemetry.sessions || [])]
+    .filter((s) => Number.isFinite(s.startedAt) && s.startedAt > 0)
+    .sort((a, b) => a.startedAt - b.startedAt);
+
+  const slices: ShiftLiveSessionSlice[] = [];
+
+  for (const s of sortedSessions) {
+    const rawEnd =
+      s.status === "live"
+        ? Math.max(nowMs, s.lastSeenAt || s.startedAt, s.startedAt)
+        : Math.max(s.endedAt ?? s.lastSeenAt ?? s.startedAt, s.startedAt);
+
+    if (shiftStartMs !== null && shiftEndMs !== null) {
+      // Must overlap [shiftStartMs, shiftEndMs]
+      if (s.startedAt >= shiftEndMs || rawEnd <= shiftStartMs) {
+        continue;
+      }
+      const clippedStartAt = Math.max(s.startedAt, shiftStartMs);
+      const clippedEndAt = Math.min(rawEnd, shiftEndMs);
+      const durationMs = Math.max(0, clippedEndAt - clippedStartAt);
+      slices.push({
+        id: s.id,
+        roomId: s.roomId,
+        status: s.status,
+        startedAt: s.startedAt,
+        endedAt: s.endedAt,
+        clippedStartAt,
+        clippedEndAt,
+        durationMs,
+      });
+    } else {
+      slices.push({
+        id: s.id,
+        roomId: s.roomId,
+        status: s.status,
+        startedAt: s.startedAt,
+        endedAt: s.endedAt,
+        clippedStartAt: s.startedAt,
+        clippedEndAt: rawEnd,
+        durationMs: Math.max(0, rawEnd - s.startedAt),
+      });
+    }
+  }
+
+  // Merge clipped intervals so overlapping records never double-count duration
+  const mergedIntervals: Array<[number, number]> = [];
+  for (const sl of slices) {
+    if (sl.clippedEndAt <= sl.clippedStartAt) continue;
+    const prev = mergedIntervals[mergedIntervals.length - 1];
+    if (prev && sl.clippedStartAt <= prev[1]) {
+      prev[1] = Math.max(prev[1], sl.clippedEndAt);
+    } else {
+      mergedIntervals.push([sl.clippedStartAt, sl.clippedEndAt]);
+    }
+  }
+  const totalLiveMs = mergedIntervals.reduce((acc, [start, end]) => acc + (end - start), 0);
+
+  const sessionCount = slices.length;
+  const endLiveCount = slices.filter((sl) => {
+    if (sl.status !== "ended" || sl.endedAt === null) return false;
+    if (shiftEndMs !== null && sl.endedAt > shiftEndMs) return false;
+    return true;
+  }).length;
+  const restartCount = Math.max(0, sessionCount - 1);
+
+  const firstLiveStartAt = slices.length > 0 ? slices[0].startedAt : null;
+  const lastLiveStartAt = slices.length > 0 ? slices[slices.length - 1].startedAt : null;
+  const endedSlices = slices.filter((sl) => sl.status === "ended" && sl.endedAt !== null);
+  const lastEndedAt =
+    endedSlices.length > 0
+      ? Math.max(...endedSlices.map((sl) => sl.endedAt as number))
+      : null;
+
+  return {
+    hasTelemetry,
+    isCurrentlyLive: Boolean(telemetry.isLive),
+    shiftStartMs,
+    shiftEndMs,
+    totalLiveMs,
+    sessionCount,
+    endLiveCount,
+    restartCount,
+    firstLiveStartAt,
+    lastLiveStartAt,
+    lastEndedAt,
+    sessions: slices,
+  };
+}
+
+export function formatDurationHMS(durationMs: number): string {
+  const totalSec = Math.max(0, Math.floor(durationMs / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return [h, m, s].map((n) => String(n).padStart(2, "0")).join(":");
+}
+
+export function formatDurationShort(durationMs: number): string {
+  const totalMin = Math.max(0, Math.floor(durationMs / 60_000));
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h > 0 && m > 0) return `${h}j ${m}m`;
+  if (h > 0) return `${h}j 0m`;
+  return `${m}m`;
+}
+
+export function formatClockHM(epochMs: number): string {
+  const d = new Date(epochMs);
+  const h = String(d.getHours()).padStart(2, "0");
+  const m = String(d.getMinutes()).padStart(2, "0");
+  return `${h}:${m}`;
 }
