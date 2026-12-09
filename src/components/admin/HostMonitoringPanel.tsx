@@ -19,6 +19,9 @@ import {
   Store,
   Check,
   X,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
 } from "lucide-react";
 import type { AttendanceLog, HostEmployee } from "../../types";
 import type { BrandPerformanceLogEntry } from "../../shared/types/reporting";
@@ -389,6 +392,44 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
     () => buildReportingMatchedHostPerformance(reportingMatchedRows, hosts),
     [reportingMatchedRows, hosts],
   );
+
+  type ReportingHostSortKey =
+    | "hostName"
+    | "shopeeGmv"
+    | "tiktokGmv"
+    | "avgViewDurationSec"
+    | "conversionRate"
+    | "ctr";
+
+  const [reportingSortKey, setReportingSortKey] = useState<ReportingHostSortKey | null>(null);
+  const [reportingSortDir, setReportingSortDir] = useState<"asc" | "desc">("desc");
+
+  const handleReportingSort = (key: ReportingHostSortKey) => {
+    if (reportingSortKey === key) {
+      setReportingSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setReportingSortKey(key);
+      setReportingSortDir(key === "hostName" ? "asc" : "desc");
+    }
+  };
+
+  const sortedReportingPerformanceByHost = useMemo(() => {
+    if (!reportingSortKey) return reportingPerformanceByHost;
+    const multiplier = reportingSortDir === "asc" ? 1 : -1;
+    return [...reportingPerformanceByHost].sort((a, b) => {
+      if (reportingSortKey === "hostName") {
+        return String(a.hostName || "").localeCompare(String(b.hostName || ""), "id", {
+          sensitivity: "base",
+        }) * multiplier;
+      }
+      const valA = Number(a[reportingSortKey] ?? 0);
+      const valB = Number(b[reportingSortKey] ?? 0);
+      if (valA !== valB) return (valA - valB) * multiplier;
+      return String(a.hostName || "").localeCompare(String(b.hostName || ""), "id", {
+        sensitivity: "base",
+      });
+    });
+  }, [reportingPerformanceByHost, reportingSortKey, reportingSortDir]);
 
   // Platform-filtered checkout logs for Checkout source tab
   const checkoutLogs = useMemo(() => {
@@ -1076,24 +1117,66 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
-                    <th className="py-3 px-4">Nama Host</th>
-                    <th className="py-3 px-4 text-right">Shopee</th>
-                    <th className="py-3 px-4 text-right">TikTok</th>
-                    <th className="py-3 px-4 text-right">Average View Duration</th>
-                    <th className="py-3 px-4 text-right">Conversion Rate</th>
-                    <th className="py-3 px-4 text-right">CTR</th>
+                  <tr className="bg-slate-50 border-b border-slate-200/80 text-[10px] uppercase tracking-wider text-slate-500 font-bold select-none">
+                    {(
+                      [
+                        { key: "hostName", label: "Nama Host", align: "left" },
+                        { key: "shopeeGmv", label: "Shopee", align: "right" },
+                        { key: "tiktokGmv", label: "TikTok", align: "right" },
+                        {
+                          key: "avgViewDurationSec",
+                          label: "Average View Duration",
+                          align: "right",
+                        },
+                        {
+                          key: "conversionRate",
+                          label: "Conversion Rate",
+                          align: "right",
+                        },
+                        { key: "ctr", label: "CTR", align: "right" },
+                      ] as const
+                    ).map((col) => {
+                      const isActive = reportingSortKey === col.key;
+                      return (
+                        <th
+                          key={col.key}
+                          className={`py-3 px-4 ${col.align === "right" ? "text-right" : "text-left"}`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleReportingSort(col.key)}
+                            className={`inline-flex items-center gap-1 uppercase tracking-wider font-bold cursor-pointer transition-colors ${
+                              isActive
+                                ? "text-indigo-600"
+                                : "text-slate-500 hover:text-slate-800"
+                            } ${col.align === "right" ? "flex-row-reverse" : ""}`}
+                            title={`Urutkan ${col.label} (${isActive && reportingSortDir === "asc" ? "DESC" : "ASC"})`}
+                          >
+                            <span>{col.label}</span>
+                            {isActive ? (
+                              reportingSortDir === "asc" ? (
+                                <ArrowUp className="w-3 h-3 text-indigo-600 shrink-0" />
+                              ) : (
+                                <ArrowDown className="w-3 h-3 text-indigo-600 shrink-0" />
+                              )
+                            ) : (
+                              <ArrowUpDown className="w-3 h-3 text-slate-300 shrink-0" />
+                            )}
+                          </button>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {reportingPerformanceByHost.length === 0 ? (
+                  {sortedReportingPerformanceByHost.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-12 text-center text-slate-400 text-xs">
                         Belum ada data absensi host yang cocok pada periode &amp; filter ini.
                       </td>
                     </tr>
                   ) : (
-                    reportingPerformanceByHost.map((row) => (
+                    sortedReportingPerformanceByHost.map((row) => (
                       <tr key={row.hostId} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3 px-4">
                           <button
