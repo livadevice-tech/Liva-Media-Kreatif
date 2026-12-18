@@ -148,6 +148,9 @@ function getAdminRequiredTabs(path: string): readonly string[] | null {
   if (isPathUnder(path, "/settings/liva_published_payslip_periods")) {
     return ["rekap_gaji", "dashboard_utama", "settings"];
   }
+  if (isPathUnder(path, "/settings/liva_saved_signatures")) {
+    return MODULE_TAB_REQUIREMENTS.signatures;
+  }
   if (isPathUnder(path, "/settings")) return MODULE_TAB_REQUIREMENTS.settings;
   if (isPathUnder(path, "/signatures")) return MODULE_TAB_REQUIREMENTS.signatures;
   if (isPathUnder(path, "/chat")) return MODULE_TAB_REQUIREMENTS.chat;

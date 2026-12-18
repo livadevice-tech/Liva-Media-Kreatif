@@ -58,3 +58,27 @@ export interface SubmitExternalSignaturePayload {
   signatureData: string;
   signedDocumentData?: string;
 }
+
+export const SAVED_SIGNATURES_SETTING_KEY = "liva_saved_signatures";
+
+export interface SavedSignatureProfile {
+  id: string;
+  name: string;
+  title: string;
+  signatureData: string;
+  createdAt: string;
+}
+
+export function normalizeSavedSignatureProfiles(raw: unknown): SavedSignatureProfile[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item, idx) => ({
+      id: String(item.id || `sig_prof_${idx}_${Date.now()}`),
+      name: String(item.name || "").trim(),
+      title: String(item.title || "").trim(),
+      signatureData: String(item.signatureData || "").trim(),
+      createdAt: String(item.createdAt || new Date().toISOString()),
+    }))
+    .filter((item) => Boolean(item.name && item.signatureData));
+}

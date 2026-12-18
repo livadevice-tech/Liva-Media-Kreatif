@@ -21,13 +21,18 @@ import {
   ShieldCheck,
   MessageCircle,
   RefreshCw,
+  Bookmark,
+  Save,
 } from "lucide-react";
-import { signaturesApi } from "../../api";
-import type {
-  DigitalSignatureRecord,
-  SignatureDocumentType,
-  SignatureMode,
-  SignaturePlacement,
+import { settingsApi, signaturesApi } from "../../api";
+import {
+  SAVED_SIGNATURES_SETTING_KEY,
+  normalizeSavedSignatureProfiles,
+  type DigitalSignatureRecord,
+  type SavedSignatureProfile,
+  type SignatureDocumentType,
+  type SignatureMode,
+  type SignaturePlacement,
 } from "../../shared/utils/signatureTypes";
 import {
   buildPublicSignUrl,
@@ -82,6 +87,138 @@ export const SignatureToolPanel: React.FC = () => {
   // Newly created external link banner modal
   const [createdShareRecord, setCreatedShareRecord] = useState<DigitalSignatureRecord | null>(null);
 
+  // Saved Signatures Library (Nama + Jabatan + TTD)
+  const [savedSignatures, setSavedSignatures] = useState<SavedSignatureProfile[]>([]);
+  const [selectedSavedId, setSelectedSavedId] = useState<string | null>(null);
+  const [saveProfileOnSubmit, setSaveProfileOnSubmit] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [savedFeedback, setSavedFeedback] = useState<string | null>(null);
+  const [isSavedLibraryOpen, setIsSavedLibraryOpen] = useState(false);
+  const [libName, setLibName] = useState("");
+  const [libTitle, setLibTitle] = useState("");
+  const [libSigData, setLibSigData] = useState<string | null>(null);
+  const [libError, setLibError] = useState<string | null>(null);
+
+  const fetchSavedSignatures = useCallback(async () => {
+    try {
+      const raw = await settingsApi.get<SavedSignatureProfile[]>(SAVED_SIGNATURES_SETTING_KEY);
+      setSavedSignatures(normalizeSavedSignatureProfiles(raw));
+    } catch {
+      // Ignore if not yet created
+    }
+  }, []);
+
+  const persistSavedSignatures = useCallback(async (next: SavedSignatureProfile[]) => {
+    setIsSavingProfile(true);
+    try {
+      await settingsApi.save(SAVED_SIGNATURES_SETTING_KEY, next);
+      setSavedSignatures(next);
+    } finally {
+      setIsSavingProfile(false);
+    }
+  }, []);
+
+  const upsertSavedSignatureProfile = useCallback(
+    async (name: string, title: string, signatureData: string) => {
+      const cleanName = name.trim();
+      const cleanTitle = title.trim();
+      if (!cleanName || !signatureData) return;
+      const existingIdx = savedSignatures.findIndex(
+        (s) =>
+          s.name.toLowerCase() === cleanName.toLowerCase() &&
+          s.title.toLowerCase() === cleanTitle.toLowerCase(),
+      );
+      const profile: SavedSignatureProfile = {
+        id:
+          existingIdx >= 0
+            ? savedSignatures[existingIdx].id
+            : `sig_prof_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanName,
+        title: cleanTitle,
+        signatureData,
+        createdAt: new Date().toISOString(),
+      };
+      const next =
+        existingIdx >= 0
+          ? savedSignatures.map((s, idx) => (idx === existingIdx ? profile : s))
+          : [profile, ...savedSignatures];
+      await persistSavedSignatures(next);
+      return profile;
+    },
+    [savedSignatures, persistSavedSignatures],
+  );
+
+  const handleDeleteSavedSignature = async (id: string) => {
+    if (!window.confirm("Hapus tanda tangan tersimpan ini?")) return;
+    try {
+      const next = savedSignatures.filter((s) => s.id !== id);
+      await persistSavedSignatures(next);
+      if (selectedSavedId === id) {
+        setSelectedSavedId(null);
+      }
+    } catch (err: any) {
+      setFormError(err?.message || "Gagal menghapus tanda tangan tersimpan.");
+    }
+  };
+
+  const handleApplySavedSignature = (profile: SavedSignatureProfile) => {
+    setSelectedSavedId(profile.id);
+    setFormSignerName(profile.name);
+    setFormSignerTitle(profile.title);
+    setFormSignatureData(profile.signatureData);
+    setSaveProfileOnSubmit(false);
+    setFormError(null);
+  };
+
+  const handleQuickSaveCurrentSignature = async () => {
+    setFormError(null);
+    setSavedFeedback(null);
+    if (!formSignerName.trim()) {
+      setFormError("Isi Nama terlebih dahulu untuk menyimpan tanda tangan.");
+      return;
+    }
+    if (!formSignatureData) {
+      setFormError("Buat atau unggah tanda tangan terlebih dahulu.");
+      return;
+    }
+    try {
+      const saved = await upsertSavedSignatureProfile(
+        formSignerName,
+        formSignerTitle,
+        formSignatureData,
+      );
+      if (saved) {
+        setSelectedSavedId(saved.id);
+        setSaveProfileOnSubmit(false);
+        setSavedFeedback(`Tanda tangan ${saved.name} berhasil disimpan.`);
+        setTimeout(() => setSavedFeedback(null), 3000);
+      }
+    } catch (err: any) {
+      setFormError(err?.message || "Gagal menyimpan tanda tangan.");
+    }
+  };
+
+  const handleSaveFromLibraryModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLibError(null);
+    if (!libName.trim()) {
+      setLibError("Nama wajib diisi.");
+      return;
+    }
+    if (!libSigData) {
+      setLibError("Mohon buat atau unggah tanda tangan terlebih dahulu.");
+      return;
+    }
+    try {
+      await upsertSavedSignatureProfile(libName, libTitle, libSigData);
+      setLibName("");
+      setLibTitle("");
+      setLibSigData(null);
+    } catch (err: any) {
+      setLibError(err?.message || "Gagal menyimpan tanda tangan.");
+    }
+  };
+
   const fetchRecords = useCallback(async () => {
     setLoading(true);
     try {
@@ -96,7 +233,8 @@ export const SignatureToolPanel: React.FC = () => {
 
   useEffect(() => {
     fetchRecords();
-  }, [fetchRecords]);
+    fetchSavedSignatures();
+  }, [fetchRecords, fetchSavedSignatures]);
 
   const stats = useMemo(() => {
     const total = records.length;
@@ -138,6 +276,9 @@ export const SignatureToolPanel: React.FC = () => {
     setFormSignerName("");
     setFormSignerTitle("");
     setFormSignatureData(null);
+    setSelectedSavedId(null);
+    setSaveProfileOnSubmit(false);
+    setSavedFeedback(null);
     setFormExpiryDays("7");
     setFormError(null);
   };
@@ -246,6 +387,12 @@ export const SignatureToolPanel: React.FC = () => {
         signedDocumentData,
         expiresAt,
       });
+
+      if (createModalMode === "direct" && saveProfileOnSubmit && formSignerName.trim() && formSignatureData) {
+        await upsertSavedSignatureProfile(formSignerName, formSignerTitle, formSignatureData).catch(
+          () => {},
+        );
+      }
 
       await fetchRecords();
       setCreateModalMode(null);
@@ -421,6 +568,17 @@ export const SignatureToolPanel: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setLibError(null);
+              setIsSavedLibraryOpen(true);
+            }}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-bold transition-all cursor-pointer shadow-2xs"
+          >
+            <Bookmark className="w-3.5 h-3.5 text-indigo-600" />
+            <span>TTD Tersimpan ({savedSignatures.length})</span>
+          </button>
           <button
             type="button"
             onClick={() => resetCreateModal("direct")}
@@ -823,13 +981,71 @@ export const SignatureToolPanel: React.FC = () => {
                   )}
                 </div>
 
+                {/* Saved Signatures Picker (Direct Mode) */}
+                {createModalMode === "direct" && savedSignatures.length > 0 && (
+                  <div className="rounded-2xl bg-indigo-50/60 border border-indigo-200/70 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black text-indigo-900 inline-flex items-center gap-1.5">
+                        <Bookmark className="w-3.5 h-3.5 text-indigo-600" />
+                        Pilih Tanda Tangan Tersimpan
+                      </span>
+                      <span className="text-[10px] font-semibold text-indigo-600/80">
+                        Klik untuk pakai Nama, Jabatan &amp; TTD
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                      {savedSignatures.map((prof) => {
+                        const isSelected = selectedSavedId === prof.id;
+                        return (
+                          <div
+                            key={prof.id}
+                            onClick={() => handleApplySavedSignature(prof)}
+                            className={`relative rounded-xl border p-2.5 cursor-pointer transition-all flex flex-col gap-1.5 ${
+                              isSelected
+                                ? "bg-white border-indigo-500 ring-2 ring-indigo-200 shadow-xs"
+                                : "bg-white/90 border-slate-200 hover:border-indigo-300"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteSavedSignature(prof.id);
+                              }}
+                              title="Hapus TTD tersimpan"
+                              className="absolute top-1.5 right-1.5 p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                            <div className="h-12 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center p-1 overflow-hidden">
+                              <img
+                                src={prof.signatureData}
+                                alt={prof.name}
+                                className="max-h-full max-w-full object-contain"
+                              />
+                            </div>
+                            <div className="min-w-0 pr-4">
+                              <div className="text-[11px] font-black text-slate-900 truncate">
+                                {prof.name}
+                              </div>
+                              <div className="text-[10px] font-medium text-slate-500 truncate">
+                                {prof.title || "-"}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* Signer info */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
                       {createModalMode === "direct" ? (
                         <>
-                          Nama Penandatangan <span className="text-rose-500">*</span>
+                          Nama <span className="text-rose-500">*</span>
                         </>
                       ) : (
                         "Nama Target Penandatangan (Opsional)"
@@ -842,7 +1058,7 @@ export const SignatureToolPanel: React.FC = () => {
                       onChange={(e) => setFormSignerName(e.target.value)}
                       placeholder={
                         createModalMode === "direct"
-                          ? "Nama lengkap Anda"
+                          ? "Nama lengkap"
                           : "Bisa dikosongkan agar diisi penandatangan"
                       }
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:border-indigo-500 focus:outline-none text-xs font-bold text-slate-800"
@@ -850,13 +1066,15 @@ export const SignatureToolPanel: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
-                      Jabatan / Instansi / Keterangan (Opsional)
+                      {createModalMode === "direct"
+                        ? "Jabatan"
+                        : "Jabatan / Instansi / Keterangan (Opsional)"}
                     </label>
                     <input
                       type="text"
                       value={formSignerTitle}
                       onChange={(e) => setFormSignerTitle(e.target.value)}
-                      placeholder="Contoh: Direktur / PIC Brand / Host"
+                      placeholder="Contoh: Direktur / Manager / HRD"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:border-indigo-500 focus:outline-none text-xs font-bold text-slate-800"
                     />
                   </div>
@@ -929,15 +1147,83 @@ export const SignatureToolPanel: React.FC = () => {
 
                 {/* Direct Signature Pad (only in direct mode) */}
                 {createModalMode === "direct" && (
-                  <div className="pt-2 border-t border-slate-100">
-                    <label className="block text-[11px] font-bold text-slate-600 mb-2">
-                      Buat Tanda Tangan <span className="text-rose-500">*</span>
-                    </label>
-                    <SignaturePad
-                      value={formSignatureData}
-                      onChange={setFormSignatureData}
-                      defaultTypedName={formSignerName}
-                    />
+                  <div className="pt-2 border-t border-slate-100 space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <label className="block text-[11px] font-bold text-slate-600">
+                        Tanda Tangan <span className="text-rose-500">*</span>
+                      </label>
+                      {!selectedSavedId && (
+                        <button
+                          type="button"
+                          disabled={isSavingProfile}
+                          onClick={handleQuickSaveCurrentSignature}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold cursor-pointer transition-colors disabled:opacity-50"
+                        >
+                          <Save className="w-3 h-3" />
+                          <span>{isSavingProfile ? "Menyimpan..." : "Simpan TTD Ini"}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {selectedSavedId && formSignatureData ? (
+                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="w-28 h-16 rounded-xl bg-white border border-emerald-200/80 flex items-center justify-center p-2 shrink-0">
+                            <img
+                              src={formSignatureData}
+                              alt={formSignerName}
+                              className="max-h-full max-w-full object-contain"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Menggunakan TTD Tersimpan
+                            </span>
+                            <div className="text-sm font-black text-slate-900 truncate mt-0.5">
+                              {formSignerName || "-"}
+                            </div>
+                            <div className="text-xs font-medium text-slate-500 truncate">
+                              {formSignerTitle || "-"}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSavedId(null);
+                            setFormSignatureData(null);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold cursor-pointer shrink-0"
+                        >
+                          Buat / Gambar Baru
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <SignaturePad
+                          value={formSignatureData}
+                          onChange={setFormSignatureData}
+                          defaultTypedName={formSignerName}
+                        />
+                        <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={saveProfileOnSubmit}
+                            onChange={(e) => setSaveProfileOnSubmit(e.target.checked)}
+                            className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                          />
+                          <span>Simpan tanda tangan ini (Nama &amp; Jabatan) agar bisa digunakan lagi</span>
+                        </label>
+                      </>
+                    )}
+
+                    {savedFeedback && (
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{savedFeedback}</span>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1345,6 +1631,176 @@ export const SignatureToolPanel: React.FC = () => {
                     )}
                   </>
                 )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* Saved Signatures Library Modal (Nama + Jabatan + TTD) */}
+      {isSavedLibraryOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setIsSavedLibraryOpen(false)}
+          >
+            <div
+              className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
+                    <Bookmark className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">
+                      Daftar Tanda Tangan Tersimpan
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Simpan tanda tangan seseorang beserta Nama &amp; Jabatan agar bisa langsung dipakai saat Tanda Tangan Langsung.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsSavedLibraryOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 space-y-5 custom-scrollbar">
+                {/* Form Tambah TTD Tersimpan (Hanya Nama, Jabatan, TTD) */}
+                <form
+                  onSubmit={handleSaveFromLibraryModal}
+                  className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3.5"
+                >
+                  <div className="text-xs font-black text-slate-800">
+                    Tambah Tanda Tangan Baru
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Nama <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={libName}
+                        onChange={(e) => setLibName(e.target.value)}
+                        placeholder="Nama lengkap"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-indigo-500 focus:outline-none text-xs font-bold text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Jabatan
+                      </label>
+                      <input
+                        type="text"
+                        value={libTitle}
+                        onChange={(e) => setLibTitle(e.target.value)}
+                        placeholder="Contoh: Direktur / HRD / Manager"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:border-indigo-500 focus:outline-none text-xs font-bold text-slate-800"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
+                      Tanda Tangan <span className="text-rose-500">*</span>
+                    </label>
+                    <SignaturePad
+                      value={libSigData}
+                      onChange={setLibSigData}
+                      defaultTypedName={libName}
+                      compact={true}
+                    />
+                  </div>
+
+                  {libError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700">
+                      {libError}
+                    </div>
+                  )}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={isSavingProfile}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      {isSavingProfile ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      <span>Simpan Tanda Tangan</span>
+                    </button>
+                  </div>
+                </form>
+
+                {/* Daftar TTD Tersimpan */}
+                <div className="space-y-2.5">
+                  <div className="text-xs font-black text-slate-800">
+                    Tersimpan ({savedSignatures.length})
+                  </div>
+                  {savedSignatures.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
+                      Belum ada tanda tangan tersimpan.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {savedSignatures.map((prof) => (
+                        <div
+                          key={prof.id}
+                          className="rounded-xl border border-slate-200 bg-white p-3 flex flex-col justify-between gap-2.5 shadow-2xs"
+                        >
+                          <div className="h-16 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center p-2 overflow-hidden">
+                            <img
+                              src={prof.signatureData}
+                              alt={prof.name}
+                              className="max-h-full max-w-full object-contain"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-black text-slate-900 truncate">
+                                {prof.name}
+                              </div>
+                              <div className="text-[11px] font-medium text-slate-500 truncate">
+                                {prof.title || "-"}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsSavedLibraryOpen(false);
+                                  resetCreateModal("direct");
+                                  handleApplySavedSignature(prof);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold cursor-pointer"
+                              >
+                                Pakai
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSavedSignature(prof.id)}
+                                title="Hapus"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>,
