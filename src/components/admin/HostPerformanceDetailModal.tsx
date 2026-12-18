@@ -26,6 +26,7 @@ import {
   extractCheckoutDuration,
   formatHostPlacementLocation,
   isCheckedOutLog,
+  mergeMatchedRowsByLogId,
 } from "../../shared/utils/hostMonitoring";
 import { HostSessionRawDetailView } from "./HostSessionRawDetailView";
 
@@ -299,14 +300,11 @@ export const HostPerformanceDetailModal: React.FC<HostPerformanceDetailViewProps
       .sort((a, b) => b.brandGmv - a.brandGmv || b.sessions - a.sessions);
   }, [matchedRows]);
 
-  // Index matched rows by log.id for quick lookup in session table
-  const matchedByLogId = useMemo(() => {
-    const m = new Map<string, MatchedAttendancePerformanceRow>();
-    for (const r of matchedRows) {
-      m.set(r.log.id, r);
-    }
-    return m;
-  }, [matchedRows]);
+  // Index matched rows by log.id (merging Shopee + TikTok rows for mirroring attendance logs)
+  const matchedByLogId = useMemo(
+    () => mergeMatchedRowsByLogId(matchedRows),
+    [matchedRows],
+  );
 
   const sortedLogs = useMemo(() => {
     return [...allHostLogs].sort((a, b) => {

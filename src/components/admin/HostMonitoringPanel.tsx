@@ -29,7 +29,7 @@ import { reportingBrandApi, settingsApi } from "../../api";
 import { HostPerformanceDetailModal } from "./HostPerformanceDetailModal";
 import {
   type CheckoutFormConfig,
-  resolveCheckoutPlatformBucket,
+  resolveCheckoutPlatformBuckets,
 } from "../../shared/utils/checkoutConfig";
 import {
   type HostRawOverrideMap,
@@ -372,21 +372,22 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
   const platformFilteredAttendedLogs = useMemo(() => {
     return filteredBaseLogs.filter((log) => {
       if (platformFilter === "all") return true;
-      return resolveCheckoutPlatformBucket(log.platform) === platformFilter;
+      return resolveCheckoutPlatformBuckets(log.platform).includes(platformFilter);
     });
   }, [filteredBaseLogs, platformFilter]);
 
   // Match Reporting Brand rows with Attendance logs (respecting manual raw overrides)
-  const reportingMatchedRows = useMemo(
-    () =>
-      matchReportingBrandWithAttendance(
-        platformFilteredAttendedLogs,
-        reportingRows,
-        brandIdToNameMap,
-        rawOverrides,
-      ),
-    [platformFilteredAttendedLogs, reportingRows, brandIdToNameMap, rawOverrides],
-  );
+  // For mirroring logs (Shopee & TikTok), filter matched rows to active platformFilter when not "all"
+  const reportingMatchedRows = useMemo(() => {
+    const matched = matchReportingBrandWithAttendance(
+      platformFilteredAttendedLogs,
+      reportingRows,
+      brandIdToNameMap,
+      rawOverrides,
+    );
+    if (platformFilter === "all") return matched;
+    return matched.filter((row) => row.platformBucket === platformFilter);
+  }, [platformFilteredAttendedLogs, reportingRows, brandIdToNameMap, rawOverrides, platformFilter]);
 
   const reportingPerformanceByHost = useMemo(
     () => buildReportingMatchedHostPerformance(reportingMatchedRows, hosts),
@@ -437,7 +438,7 @@ export const HostMonitoringPanel: React.FC<HostMonitoringPanelProps> = ({
       .filter((log) => {
         if (!isCheckedOutLog(log)) return false;
         if (platformFilter === "all") return true;
-        return resolveCheckoutPlatformBucket(log.platform) === platformFilter;
+        return resolveCheckoutPlatformBuckets(log.platform).includes(platformFilter);
       })
       .sort((a, b) => {
         const dateCmp = String(b.date || "").localeCompare(String(a.date || ""));

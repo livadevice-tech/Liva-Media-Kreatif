@@ -47,7 +47,9 @@ export function registerOvertimeRoutes(app: Express) {
    */
   app.get("/api/overtimes", asyncHandler(async (req: Request, res: Response) => {
     const cutoff = (req.query.cutoff_period || req.query.cutoffPeriod) as string | undefined;
-    const hostId = (req.query.host_id || req.query.hostId) as string | undefined;
+    const requestedHostId = (req.query.host_id || req.query.hostId) as string | undefined;
+    const hostId =
+      req.auth?.role === "host" ? req.auth.subjectId : requestedHostId;
 
     const conditions: string[] = [];
     const params: any[] = [];

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Bell, MapPin, User, FileText, Calendar as CalendarIcon,
-  CheckCircle2, AlertTriangle, AlertOctagon, ChevronDown, Clock,
+  CheckCircle2, XCircle, AlertTriangle, AlertOctagon, ChevronDown, Clock,
   Image, ExternalLink, Sun, LogOut, Home, PieChart, ScanLine, MessageSquare, ChevronLeft, ChevronRight, Filter, Fingerprint, BarChart2, X, TrendingUp,
   DollarSign, Package, ShoppingCart, Activity, Search, Check, CheckCheck,
   Smartphone, Sparkles, ShieldCheck, Download, Radio,
@@ -2953,37 +2953,215 @@ export default function HostDashboard({
                           </div>
                         </div>
 
-                        {/* Rincian Komponen Singkat */}
-                        <div className="space-y-1 pt-1 text-[11px] border-t border-white/10">
-                          <div className="flex justify-between text-slate-300">
-                            <span>Gaji Pokok Kehadiran</span>
-                            <span className="font-bold text-white font-mono">
-                              {formatIDR(
-                                (activeHostObj?.hostType || 'Reguler') === 'Reguler'
-                                  ? Math.round(((hostSalaryReport.basePayRate || 0) / (hostSalaryReport.requiredWorkingDays || 25)) * (hostSalaryReport.totalHadir || 0))
-                                  : (hostSalaryReport.basePayRate || 0) * (hostSalaryReport.totalHadir || 0)
+                        {/* Rincian Perhitungan Gaji (Sama dengan Detail Payroll Admin) */}
+                        {(() => {
+                          const hType = activeHostObj?.hostType || (activeHostObj as any)?.host_type || 'Reguler';
+                          const isReg = hType === 'Reguler';
+                          const empId = activeHostObj?.employeeId || (activeHostObj as any)?.employee_id || '';
+                          const hStudio = activeHostObj?.studio || (activeHostObj as any)?.studio || '';
+                          const isTanggamus = /tanggamus|talang\s*padang/i.test(String(hStudio));
+                          const targetBonus = isTanggamus
+                            ? (salarySettings?.tanggamusRegulerBonus ?? 250000)
+                            : (salarySettings?.bandarLampungRegulerBonus ?? 300000);
+                          const basePay = isReg
+                            ? Math.round(((hostSalaryReport.basePayRate || 0) / (hostSalaryReport.requiredWorkingDays || 25)) * (hostSalaryReport.totalHadir || 0))
+                            : (hostSalaryReport.basePayRate || 0) * (hostSalaryReport.totalHadir || 0);
+
+                          return (
+                            <div className="bg-white rounded-xl p-3.5 text-slate-800 space-y-2.5 shadow-sm">
+                              <div className="border-b border-slate-200 pb-2">
+                                <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest leading-none">
+                                  Rincian Perhitungan Gaji
+                                </div>
+                                <div className="text-xs font-bold text-slate-800 mt-1 flex items-center gap-1.5 flex-wrap">
+                                  <span>{activeHostObj?.name || hostName}</span>
+                                  <span className="text-[9px] font-semibold text-slate-500 border border-slate-200 bg-slate-50 px-1.5 py-0.5 rounded uppercase">
+                                    {hType}
+                                  </span>
+                                  {empId && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-50 text-slate-700 border border-slate-200">
+                                      {empId}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {isReg ? (
+                                <div className="space-y-2.5">
+                                  <div className="bg-slate-50/70 border border-slate-200 p-2.5 rounded-lg space-y-1">
+                                    <div className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider">
+                                      Rumus Gaji Pokok Regulasi
+                                    </div>
+                                    <div className="text-[10px] text-slate-600 italic font-mono leading-tight">
+                                      (Gaji Pokok Penempatan / Hari Standar Kerja) &times; Kehadiran Host Masuk
+                                    </div>
+                                    <div className="pt-1.5 border-t border-slate-200/70 mt-1.5 font-mono text-[10px] text-slate-700 font-medium">
+                                      ({formatIDR(hostSalaryReport.basePayRate)} / {hostSalaryReport.requiredWorkingDays} Hari) &times; {hostSalaryReport.totalHadir} Hari
+                                    </div>
+                                    <div className="text-xs font-bold font-mono text-slate-900 flex justify-between items-center pt-1">
+                                      <span>Gaji Pokok:</span>
+                                      <span>{formatIDR(basePay)}</span>
+                                    </div>
+                                  </div>
+
+                                  <div className="border-t border-slate-200 pt-2 space-y-1.5">
+                                    <div className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider">
+                                      Syarat Bonus Kehadiran
+                                    </div>
+                                    <div className="space-y-1 text-[11px]">
+                                      <div className="flex items-center gap-1.5 text-slate-700">
+                                        {hostSalaryReport.totalHadir >= hostSalaryReport.requiredWorkingDays ? (
+                                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                        ) : (
+                                          <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                        )}
+                                        <span className="font-medium">
+                                          Kehadiran {hostSalaryReport.totalHadir >= hostSalaryReport.requiredWorkingDays ? 'Penuh' : 'di Bawah Target'} ({hostSalaryReport.totalHadir}/{hostSalaryReport.requiredWorkingDays} Hari)
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 text-slate-700">
+                                        {hostSalaryReport.countTerlambat <= 3 ? (
+                                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                        ) : (
+                                          <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                        )}
+                                        <span className="font-medium">
+                                          Terlambat &le; 3x ({hostSalaryReport.countTerlambat}x)
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 text-slate-700">
+                                        {!hostSalaryReport.hasViolations ? (
+                                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                        ) : (
+                                          <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                        )}
+                                        <span className="font-medium">
+                                          {hostSalaryReport.hasViolations ? `Pelanggaran (${hostSalaryReport.violationsCount}x)` : 'Tidak Ada Pelanggaran'}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    {hostSalaryReport.isEligibleForBonus ? (
+                                      <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2 text-[11px]">
+                                        <div className="text-emerald-700 font-bold flex justify-between items-center">
+                                          <span>Bonus +100% Hadir:</span>
+                                          <span className="font-mono">+{formatIDR(hostSalaryReport.calculatedBonus)}</span>
+                                        </div>
+                                        <p className="text-[10px] text-emerald-600/90 mt-0.5">
+                                          Status: Memenuhi kualifikasi &amp; berhak menerima bonus
+                                        </p>
+                                      </div>
+                                    ) : (
+                                      <div className="bg-slate-50 border border-slate-200 rounded-lg p-2 text-[10px] text-slate-500">
+                                        <p className="italic leading-relaxed">
+                                          *Syarat bonus: Kehadiran penuh, terlambat &le; 3x &amp; tidak ada pelanggaran untuk bonus {formatIDR(targetBonus)}
+                                        </p>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {hostSalaryReport.totalBackupShiftsAsReguler > 0 && (
+                                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-2 text-[11px]">
+                                      <div className="text-amber-800 font-bold flex justify-between items-center">
+                                        <span>Shift Backup Ekstra ({hostSalaryReport.totalBackupShiftsAsReguler}x):</span>
+                                        <span className="font-mono">+{formatIDR(hostSalaryReport.calculatedBackupPay)}</span>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {hostSalaryReport.totalOvertimeHours > 0 && (
+                                    <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-2.5 text-[11px] space-y-1.5">
+                                      <div className="text-indigo-800 font-bold flex justify-between items-center">
+                                        <span className="flex items-center gap-1.5">
+                                          <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                                          <span>Lembur ({hostSalaryReport.totalOvertimeHours} Jam):</span>
+                                        </span>
+                                        <span className="font-mono text-indigo-900 font-bold">
+                                          +{formatIDR(hostSalaryReport.calculatedOvertimePay)}
+                                        </span>
+                                      </div>
+                                      {hostSalaryReport.overtimeRecords && hostSalaryReport.overtimeRecords.length > 0 && (
+                                        <div className="space-y-1 pt-1.5 border-t border-indigo-200/70 text-[10px]">
+                                          {hostSalaryReport.overtimeRecords.map((ot) => (
+                                            <div key={ot.id} className="flex justify-between items-center gap-2 text-slate-700">
+                                              <span className="truncate">
+                                                &bull; {ot.date ? ot.date.split('T')[0] : ''} ({ot.hours} Jam): {ot.notes || 'Lembur'}
+                                              </span>
+                                              <span className="font-mono font-semibold shrink-0">
+                                                {formatIDR(ot.amount)}
+                                              </span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <div className="border-t border-slate-200 pt-2 flex justify-between items-center text-xs font-bold">
+                                    <span className="text-slate-800">Estimasi Gaji Bersih:</span>
+                                    <span className="text-emerald-700 font-mono text-sm">
+                                      {formatIDR(hostSalaryReport.netSalary)}
+                                    </span>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="space-y-2.5">
+                                  <div className="bg-slate-50/70 border border-slate-200 p-2.5 rounded-lg space-y-1">
+                                    <div className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider">
+                                      Rumus Gaji Backup
+                                    </div>
+                                    <div className="text-[10px] text-slate-600 italic font-mono leading-tight">
+                                      Siklus Kehadiran Shift &times; Tarif Per Shift
+                                    </div>
+                                    <div className="pt-1.5 border-t border-slate-200/70 mt-1.5 font-mono text-[10px] text-slate-700 font-medium flex justify-between">
+                                      <span>Detail:</span>
+                                      <span>{hostSalaryReport.totalHadir} Shift &times; {formatIDR(hostSalaryReport.basePayRate)}</span>
+                                    </div>
+                                    <div className="text-xs font-bold font-mono text-slate-900 flex justify-between items-center pt-1">
+                                      <span>Gaji Pokok:</span>
+                                      <span>{formatIDR(basePay)}</span>
+                                    </div>
+                                  </div>
+
+                                  {hostSalaryReport.totalOvertimeHours > 0 && (
+                                    <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-2.5 text-[11px] space-y-1.5">
+                                      <div className="text-indigo-800 font-bold flex justify-between items-center">
+                                        <span className="flex items-center gap-1.5">
+                                          <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                                          <span>Lembur ({hostSalaryReport.totalOvertimeHours} Jam):</span>
+                                        </span>
+                                        <span className="font-mono text-indigo-900 font-bold">
+                                          +{formatIDR(hostSalaryReport.calculatedOvertimePay)}
+                                        </span>
+                                      </div>
+                                      {hostSalaryReport.overtimeRecords && hostSalaryReport.overtimeRecords.length > 0 && (
+                                        <div className="space-y-1 pt-1.5 border-t border-indigo-200/70 text-[10px]">
+                                          {hostSalaryReport.overtimeRecords.map((ot) => (
+                                            <div key={ot.id} className="flex justify-between items-center gap-2 text-slate-700">
+                                              <span className="truncate">
+                                                &bull; {ot.date ? ot.date.split('T')[0] : ''} ({ot.hours} Jam): {ot.notes || 'Lembur'}
+                                              </span>
+                                              <span className="font-mono font-semibold shrink-0">
+                                                {formatIDR(ot.amount)}
+                                              </span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <div className="border-t border-slate-200 pt-2 flex justify-between items-center text-xs font-bold">
+                                    <span className="text-slate-800">Estimasi Gaji Bersih:</span>
+                                    <span className="text-emerald-700 font-mono text-sm">
+                                      {formatIDR(hostSalaryReport.netSalary)}
+                                    </span>
+                                  </div>
+                                </div>
                               )}
-                            </span>
-                          </div>
-                          {hostSalaryReport.calculatedBackupPay > 0 && (
-                            <div className="flex justify-between text-slate-300">
-                              <span>Shift Tambahan / Backup</span>
-                              <span className="font-bold text-emerald-300 font-mono">+{formatIDR(hostSalaryReport.calculatedBackupPay)}</span>
                             </div>
-                          )}
-                          {hostSalaryReport.calculatedOvertimePay > 0 && (
-                            <div className="flex justify-between text-slate-300">
-                              <span>Uang Lembur ({hostSalaryReport.totalOvertimeHours} Jam)</span>
-                              <span className="font-bold text-emerald-300 font-mono">+{formatIDR(hostSalaryReport.calculatedOvertimePay)}</span>
-                            </div>
-                          )}
-                          {hostSalaryReport.calculatedBonus > 0 && (
-                            <div className="flex justify-between text-emerald-300">
-                              <span>Bonus Disiplin Kehadiran</span>
-                              <span className="font-bold text-emerald-300 font-mono">+{formatIDR(hostSalaryReport.calculatedBonus)}</span>
-                            </div>
-                          )}
-                        </div>
+                          );
+                        })()}
 
                         {/* Button Buka Slip Gaji */}
                         <button
@@ -3948,6 +4126,7 @@ export default function HostDashboard({
           host={activeHostObj}
           salaryReport={hostSalaryReport}
           cutoffLabel={formatShortCutoff(activeSalaryCutoff)}
+          salarySettings={salarySettings}
         />
       )}
 

@@ -18,7 +18,10 @@ import {
   type MatchedAttendancePerformanceRow,
   getCandidateRawReportsForAttendanceLog,
 } from "../../shared/utils/hostMonitoring";
-import { resolveCheckoutPlatformBucket } from "../../shared/utils/checkoutConfig";
+import {
+  isMirroringPlatform,
+  resolveCheckoutPlatformBucket,
+} from "../../shared/utils/checkoutConfig";
 
 interface HostSessionRawDetailViewProps {
   hostName: string;
@@ -100,6 +103,7 @@ export const HostSessionRawDetailView: React.FC<HostSessionRawDetailViewProps> =
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [log.id]);
 
+  const isMirroring = isMirroringPlatform(log.platform);
   const platformBucket = resolveCheckoutPlatformBucket(log.platform);
 
   const candidateRawRows = useMemo(
@@ -194,11 +198,13 @@ export const HostSessionRawDetailView: React.FC<HostSessionRawDetailViewProps> =
               )}
               <span
                 className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                  platformBucket === "tiktok"
-                    ? "bg-slate-900 text-white border-slate-800"
-                    : platformBucket === "shopee"
-                      ? "bg-orange-50 text-orange-700 border-orange-200"
-                      : "bg-indigo-50 text-indigo-700 border-indigo-200"
+                  isMirroring
+                    ? "bg-purple-50 text-purple-700 border-purple-200"
+                    : platformBucket === "tiktok"
+                      ? "bg-slate-900 text-white border-slate-800"
+                      : platformBucket === "shopee"
+                        ? "bg-orange-50 text-orange-700 border-orange-200"
+                        : "bg-indigo-50 text-indigo-700 border-indigo-200"
                 }`}
               >
                 {log.brandHandled || "-"} • {log.platform || "-"}
@@ -311,8 +317,9 @@ export const HostSessionRawDetailView: React.FC<HostSessionRawDetailViewProps> =
                   const isExcluded = excludedIdSet.has(raw.id);
                   const isManuallyIncluded = includedIdSet.has(raw.id);
 
+                  const rawPlatformBucket = resolveCheckoutPlatformBucket(raw.platform);
                   const viewerVal =
-                    platformBucket === "tiktok"
+                    rawPlatformBucket === "tiktok"
                       ? firstPositive(raw.views, raw.impressions, raw.liveVisits, raw.penonton)
                       : firstPositive(raw.liveVisits, raw.penonton, raw.views, raw.impressions);
                   const ordersVal = Number(raw.orders) || 0;
@@ -322,7 +329,7 @@ export const HostSessionRawDetailView: React.FC<HostSessionRawDetailViewProps> =
                   const avgViewDurVal = Number(raw.avgViewDuration) || 0;
                   const crVal =
                     viewerVal > 0
-                      ? platformBucket === "tiktok"
+                      ? rawPlatformBucket === "tiktok"
                         ? (buyersVal / viewerVal) * 100
                         : (ordersVal / viewerVal) * 100
                       : 0;
@@ -342,12 +349,25 @@ export const HostSessionRawDetailView: React.FC<HostSessionRawDetailViewProps> =
                         {idx + 1}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <div
-                          className={`font-mono font-bold ${
-                            isExcluded ? "line-through text-slate-400" : "text-slate-800"
-                          }`}
-                        >
-                          {formatRawDateTime(raw)}
+                        <div className="flex items-center gap-1.5">
+                          <div
+                            className={`font-mono font-bold ${
+                              isExcluded ? "line-through text-slate-400" : "text-slate-800"
+                            }`}
+                          >
+                            {formatRawDateTime(raw)}
+                          </div>
+                          {isMirroring && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                                rawPlatformBucket === "tiktok"
+                                  ? "bg-slate-900 text-white border-slate-800"
+                                  : "bg-orange-50 text-orange-700 border-orange-200"
+                              }`}
+                            >
+                              {rawPlatformBucket === "tiktok" ? "TikTok" : "Shopee"}
+                            </span>
+                          )}
                         </div>
                         {(raw.shift || raw.title) && (
                           <div className="text-[10px] text-slate-400 truncate max-w-[220px]" title={raw.title || raw.shift}>

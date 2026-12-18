@@ -186,6 +186,7 @@ export function isRequestAllowed(
       (method === "GET" && path === "/reporting/brand") ||
       (method === "GET" && path === "/reporting/brand/analyses") ||
       (method === "GET" && path === "/violations") ||
+      (method === "GET" && path === "/overtimes") ||
       (method === "GET" && path === "/logs") ||
       (method === "POST" && path === "/logs") ||
       (method === "POST" && /^\/logs\/[^/]+\/checkout$/.test(path)) ||

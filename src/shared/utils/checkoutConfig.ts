@@ -438,17 +438,36 @@ export function resolveCheckoutPlatformBucket(
   return "other";
 }
 
+export function resolveCheckoutPlatformBuckets(
+  platform?: string | null,
+): Array<"shopee" | "tiktok" | "other"> {
+  const norm = String(platform || "").toLowerCase();
+  const hasShopee = norm.includes("shopee");
+  const hasTiktok = norm.includes("tiktok");
+  const isMirroring = norm.includes("mirror");
+  if ((hasShopee && hasTiktok) || (isMirroring && !hasShopee && !hasTiktok)) {
+    return ["shopee", "tiktok"];
+  }
+  if (hasShopee) return ["shopee"];
+  if (hasTiktok) return ["tiktok"];
+  return ["other"];
+}
+
+export function isMirroringPlatform(platform?: string | null): boolean {
+  return resolveCheckoutPlatformBuckets(platform).length > 1;
+}
+
 export function getCheckoutFieldsForPlatform(
   config: CheckoutFormConfig,
   platform?: string | null,
   onlyEnabled = true,
 ): CheckoutFieldConfig[] {
-  const bucket = resolveCheckoutPlatformBucket(platform);
+  const buckets = resolveCheckoutPlatformBuckets(platform);
   return config.fields.filter((f) => {
     if (onlyEnabled && !f.enabled) return false;
     const scope = f.platformScope || "all";
     if (scope === "all") return true;
-    return scope === bucket;
+    return buckets.includes(scope);
   });
 }
 

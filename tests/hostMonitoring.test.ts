@@ -8,6 +8,7 @@ import {
   extractCheckoutGmv,
   getCandidateRawReportsForAttendanceLog,
   matchReportingBrandWithAttendance,
+  mergeMatchedRowsByLogId,
   parseNumericMetric,
 } from "../src/shared/utils/hostMonitoring";
 import type { AttendanceLog, BrandPerformanceLogEntry, HostEmployee } from "../src/types";
@@ -516,4 +517,91 @@ test("matchReportingBrandWithAttendance strictly keeps Safi 01.00-07.00 and excl
   const matched = matchReportingBrandWithAttendance(logs, reportingRows);
   assert.equal(matched[0].brandGmv, 885800);
   assert.deepEqual(matched[0].matchedReportIds, ["safi-0101"]);
+});
+
+test("matchReportingBrandWithAttendance attributes BOTH Shopee & TikTok reports for mirroring attendance logs", () => {
+  const logs: AttendanceLog[] = [
+    {
+      id: "mirror-log-1",
+      hostId: "h1",
+      hostName: "Riska Dian Erdianti",
+      employeeId: "LIV00010",
+      date: "2026-12-05",
+      platform: "Mirroring (Shopee & TikTok)",
+      brandHandled: "Mirael",
+      shiftHours: "Shift 1 (07.00 - 13.00)",
+      checkInTime: "06:48:00",
+      checkOutTime: "13:05:00",
+      status: "Present",
+      checkoutData: {
+        gmv: "2000000",
+        tiktok_gmv: "1500000",
+        liveDuration: 6,
+      },
+    } as AttendanceLog,
+  ];
+
+  const reportingRows: BrandPerformanceLogEntry[] = [
+    {
+      id: "mirael-shopee-1",
+      brandName: "Mirael",
+      date: "2026-12-05",
+      dateTime: "2026-12-05 07:05:00",
+      platform: "Shopee Live",
+      reportType: "live",
+      duration: 21600,
+      gmv: 4500000,
+      orders: 40,
+      liveVisits: 800,
+      clicks: 200,
+    } as BrandPerformanceLogEntry,
+    {
+      id: "mirael-tiktok-1",
+      brandName: "Mirael",
+      date: "2026-12-05",
+      dateTime: "2026-12-05 07:10:00",
+      platform: "TikTok Live",
+      reportType: "live",
+      duration: 21000,
+      gmv: 3200000,
+      orders: 28,
+      buyers: 25,
+      views: 1500,
+      clicks: 180,
+    } as BrandPerformanceLogEntry,
+  ];
+
+  // Candidate raw reports should include BOTH Shopee and TikTok rows
+  const candidates = getCandidateRawReportsForAttendanceLog(logs[0], reportingRows);
+  assert.equal(candidates.length, 2);
+
+  // Matching produces 2 platform rows (one shopee, one tiktok) for the same mirroring log
+  const matched = matchReportingBrandWithAttendance(logs, reportingRows);
+  assert.equal(matched.length, 2);
+
+  const shopeeRow = matched.find((r) => r.platformBucket === "shopee");
+  const tiktokRow = matched.find((r) => r.platformBucket === "tiktok");
+  assert.ok(shopeeRow);
+  assert.ok(tiktokRow);
+  assert.equal(shopeeRow.brandGmv, 4500000);
+  assert.equal(tiktokRow.brandGmv, 3200000);
+
+  // Host summary sums both platforms without double-counting totalAttendedSessions
+  const summaries = buildReportingMatchedHostPerformance(matched, sampleHosts);
+  assert.equal(summaries.length, 1);
+  assert.equal(summaries[0].totalAttendedSessions, 1);
+  assert.equal(summaries[0].matchedSessions, 1);
+  assert.equal(summaries[0].shopeeSessions, 1);
+  assert.equal(summaries[0].tiktokSessions, 1);
+  assert.equal(summaries[0].shopeeGmv, 4500000);
+  assert.equal(summaries[0].tiktokGmv, 3200000);
+  assert.equal(summaries[0].totalGmv, 7700000);
+
+  // Merged row by log.id combines both platforms for the session detail table
+  const mergedMap = mergeMatchedRowsByLogId(matched);
+  const merged = mergedMap.get("mirror-log-1");
+  assert.ok(merged);
+  assert.equal(merged.brandGmv, 7700000);
+  assert.equal(merged.brandOrders, 68);
+  assert.deepEqual(merged.matchedReportIds?.sort(), ["mirael-shopee-1", "mirael-tiktok-1"]);
 });

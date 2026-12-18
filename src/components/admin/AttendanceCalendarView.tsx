@@ -70,9 +70,19 @@ export function AttendanceCalendarView({
   const [formShift, setFormShift] = useState("");
   const [formStudio, setFormStudio] = useState("");
   const [formStatus, setFormStatus] = useState<"Present" | "Late" | "Absent" | "Excused">("Present");
+  const [formCheckInTime, setFormCheckInTime] = useState("");
+  const [formCheckOutTime, setFormCheckOutTime] = useState("");
   const [formOvertime, setFormOvertime] = useState(0);
   const [formIsBackup, setFormIsBackup] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const toTimeInputValue = (raw?: string | null): string => {
+    const str = String(raw || "").trim();
+    if (!str || str === "-") return "";
+    const m = str.match(/(\d{1,2})[:.](\d{2})/);
+    if (!m) return "";
+    return `${String(Number(m[1])).padStart(2, "0")}:${m[2]}`;
+  };
 
   const currentMonth = currentDate.getMonth();
   const currentYear = currentDate.getFullYear();
@@ -186,6 +196,8 @@ export function AttendanceCalendarView({
     setFormShift(log.shiftHours);
     setFormStudio(log.studio || (defaultStudioStr || ""));
     setFormStatus(log.status);
+    setFormCheckInTime(toTimeInputValue(log.checkInTime));
+    setFormCheckOutTime(toTimeInputValue(log.checkOutTime));
     setFormOvertime(log.overtimeHours || 0);
     setFormIsBackup(log.isBackupShift || false);
     setDuplicateLogs(null); // Once selected, hide duplicate list
@@ -210,6 +222,8 @@ export function AttendanceCalendarView({
       setFormShift(shifts[0] || "");
       setFormStudio(defaultStudioStr || "");
       setFormStatus("Present");
+      setFormCheckInTime("");
+      setFormCheckOutTime("");
       setFormOvertime(0);
       setFormIsBackup(false);
     }
@@ -248,6 +262,9 @@ export function AttendanceCalendarView({
         liveDuration: formStatus === "Absent" ? 0 : 4,
         sessionCount: formStatus === "Absent" ? 0 : 1,
         status: formStatus,
+        checkInTime: formCheckInTime.trim() || "",
+        checkOutTime: formCheckOutTime.trim() || "",
+        checkoutData: currentLog?.checkoutData,
         revenueGenerated: currentLog ? (currentLog.revenueGenerated || randomRevenue) : randomRevenue,
         conversionRate: formStatus === "Absent" ? 0 : 3.8,
         engagementRate: formStatus === "Absent" ? 0 : 7.2,
@@ -824,8 +841,13 @@ export function AttendanceCalendarView({
                           <span className="text-xs font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded">{log.brandHandled}</span>
                           <span className="text-xs font-medium text-slate-500">{log.platform}</span>
                         </div>
-                        <div className="flex items-center gap-2 mt-1">
+                        <div className="flex items-center gap-2 mt-1 flex-wrap">
                           <span className="text-[10px] font-semibold text-slate-400 bg-slate-50 border border-slate-100 px-1.5 py-0.5 rounded">{log.shiftHours}</span>
+                          {(log.checkInTime || log.checkOutTime) && (
+                            <span className="text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded">
+                              IN {log.checkInTime ? String(log.checkInTime).slice(0, 5) : "-"} • OUT {log.checkOutTime ? String(log.checkOutTime).slice(0, 5) : "-"}
+                            </span>
+                          )}
                           {log.overtimeHours ? <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-100">+{log.overtimeHours}j Lembur</span> : null}
                           {log.isBackupShift && <span className="text-[10px] font-bold text-fuchsia-600 bg-fuchsia-50 px-1.5 py-0.5 rounded border border-fuchsia-100">Backup</span>}
                         </div>
@@ -866,7 +888,7 @@ export function AttendanceCalendarView({
                 </div>
               </div>
             ) : (
-            <form onSubmit={handleSave} className="p-6">
+            <form onSubmit={handleSave} className="p-6 overflow-y-auto">
               <div className="mb-6 pb-4 border-b border-slate-100 flex gap-4 text-sm">
                 <div className="flex-1">
                   <p className="text-slate-500 text-[10px] font-bold uppercase mb-1">Tanggal</p>
@@ -943,6 +965,46 @@ export function AttendanceCalendarView({
                       return <option key={val} value={val}>{val}</option>;
                     })}
                   </select>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase">Jam Check-In</label>
+                    {formCheckInTime && (
+                      <button
+                        type="button"
+                        onClick={() => setFormCheckInTime("")}
+                        className="text-[10px] font-semibold text-slate-400 hover:text-rose-500 border-0 bg-transparent cursor-pointer p-0"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="time"
+                    value={formCheckInTime}
+                    onChange={(e) => setFormCheckInTime(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-mono font-medium text-slate-700 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase">Jam Check-Out</label>
+                    {formCheckOutTime && (
+                      <button
+                        type="button"
+                        onClick={() => setFormCheckOutTime("")}
+                        className="text-[10px] font-semibold text-slate-400 hover:text-rose-500 border-0 bg-transparent cursor-pointer p-0"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="time"
+                    value={formCheckOutTime}
+                    onChange={(e) => setFormCheckOutTime(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-mono font-medium text-slate-700 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1.5">Lembur (Jam)</label>

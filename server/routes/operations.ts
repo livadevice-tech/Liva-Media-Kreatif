@@ -881,17 +881,17 @@ export function registerOperationsRoutes(app: Express) {
       INSERT INTO attendance_logs (
         id, host_id, host_name, employee_id, date, shift_hours,
         platform, brand_handled, live_duration, session_count, status,
-        check_in_time, revenue_generated, conversion_rate, engagement_rate,
+        check_in_time, check_out_time, revenue_generated, conversion_rate, engagement_rate,
         orders, avg_view_duration, studio, flagged_as_anomaly, anomaly_reason,
         is_duplicate, flagged_as_fraud, fraud_reason, overtime_hours, is_backup_shift,
         proof_url, proof_image
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
     const buildInsertParams = (imgVal: string | null) => [
       id, l.hostId, l.hostName || null, l.employeeId || null,
       logDate || l.date, l.shiftHours || null, l.platform || null, l.brandHandled || null,
       l.liveDuration || 0, l.sessionCount || 0, l.status || "Present",
-      l.checkInTime || null, l.revenueGenerated || 0,
+      l.checkInTime || null, l.checkOutTime || null, l.revenueGenerated || 0,
       l.conversionRate || 0, l.engagementRate || 0,
       l.orders || 0, l.avgViewDuration ?? null, l.studio || null,
       l.flaggedAsAnomaly ? 1 : 0, l.anomalyReason || null,

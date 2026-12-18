@@ -1,6 +1,10 @@
 import type { AttendanceLog, HostEmployee } from "../../types";
 import type { BrandPerformanceLogEntry } from "../types/reporting";
-import { resolveCheckoutPlatformBucket } from "./checkoutConfig";
+import {
+  isMirroringPlatform,
+  resolveCheckoutPlatformBucket,
+  resolveCheckoutPlatformBuckets,
+} from "./checkoutConfig";
 
 export interface MatchedReportReference {
   id: string;
@@ -129,9 +133,24 @@ export function parseNumericMetric(val: unknown): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-export function extractCheckoutGmv(log: AttendanceLog): number {
+export function extractCheckoutGmv(
+  log: AttendanceLog,
+  targetBucket?: "shopee" | "tiktok" | "other",
+): number {
   const data = log.checkoutData || {};
-  const bucket = resolveCheckoutPlatformBucket(log.platform);
+  const mirroring = isMirroringPlatform(log.platform);
+  if (mirroring) {
+    if (targetBucket === "tiktok") {
+      return parseNumericMetric(data.tiktok_gmv);
+    }
+    if (targetBucket === "shopee") {
+      return parseNumericMetric(data.gmv ?? log.revenueGenerated);
+    }
+    const shopeeVal = parseNumericMetric(data.gmv ?? log.revenueGenerated);
+    const tiktokVal = parseNumericMetric(data.tiktok_gmv);
+    return shopeeVal + tiktokVal;
+  }
+  const bucket = targetBucket || resolveCheckoutPlatformBucket(log.platform);
   if (bucket === "tiktok") {
     const tiktokVal = parseNumericMetric(data.tiktok_gmv ?? data.gmv ?? log.revenueGenerated);
     return tiktokVal;
@@ -139,9 +158,25 @@ export function extractCheckoutGmv(log: AttendanceLog): number {
   return parseNumericMetric(data.gmv ?? data.tiktok_gmv ?? log.revenueGenerated);
 }
 
-export function extractCheckoutOrdersOrSold(log: AttendanceLog): number {
+export function extractCheckoutOrdersOrSold(
+  log: AttendanceLog,
+  targetBucket?: "shopee" | "tiktok" | "other",
+): number {
   const data = log.checkoutData || {};
-  const bucket = resolveCheckoutPlatformBucket(log.platform);
+  const mirroring = isMirroringPlatform(log.platform);
+  if (mirroring) {
+    if (targetBucket === "tiktok") {
+      return parseNumericMetric(data.tiktok_produk_terjual);
+    }
+    if (targetBucket === "shopee") {
+      return parseNumericMetric(data.orders ?? data.shopee_produk_terjual ?? log.orders);
+    }
+    return (
+      parseNumericMetric(data.orders ?? data.shopee_produk_terjual ?? log.orders) +
+      parseNumericMetric(data.tiktok_produk_terjual)
+    );
+  }
+  const bucket = targetBucket || resolveCheckoutPlatformBucket(log.platform);
   if (bucket === "tiktok") {
     return parseNumericMetric(data.tiktok_produk_terjual ?? data.orders ?? log.orders);
   }
@@ -209,24 +244,38 @@ export function buildHostPerformanceSummaries(
       map.set(hostKey, entry);
     }
 
-    const bucket = resolveCheckoutPlatformBucket(log.platform);
-    const gmv = extractCheckoutGmv(log);
+    const buckets = resolveCheckoutPlatformBuckets(log.platform);
     const duration = extractCheckoutDuration(log);
-    const ordersOrSold = extractCheckoutOrdersOrSold(log);
 
     entry.totalSessions += 1;
-    entry.totalGmv += gmv;
     entry.totalDurationHours += duration;
-    entry.totalOrdersOrSold += ordersOrSold;
 
-    if (bucket === "shopee") {
+    if (buckets.length > 1) {
+      const shopeeGmv = extractCheckoutGmv(log, "shopee");
+      const tiktokGmv = extractCheckoutGmv(log, "tiktok");
       entry.shopeeSessions += 1;
-      entry.shopeeGmv += gmv;
-    } else if (bucket === "tiktok") {
       entry.tiktokSessions += 1;
-      entry.tiktokGmv += gmv;
+      entry.shopeeGmv += shopeeGmv;
+      entry.tiktokGmv += tiktokGmv;
+      entry.totalGmv += shopeeGmv + tiktokGmv;
+      entry.totalOrdersOrSold +=
+        extractCheckoutOrdersOrSold(log, "shopee") +
+        extractCheckoutOrdersOrSold(log, "tiktok");
     } else {
-      entry.otherSessions += 1;
+      const bucket = buckets[0];
+      const gmv = extractCheckoutGmv(log, bucket);
+      const ordersOrSold = extractCheckoutOrdersOrSold(log, bucket);
+      entry.totalGmv += gmv;
+      entry.totalOrdersOrSold += ordersOrSold;
+      if (bucket === "shopee") {
+        entry.shopeeSessions += 1;
+        entry.shopeeGmv += gmv;
+      } else if (bucket === "tiktok") {
+        entry.tiktokSessions += 1;
+        entry.tiktokGmv += gmv;
+      } else {
+        entry.otherSessions += 1;
+      }
     }
   }
 
@@ -480,7 +529,7 @@ export function getCandidateRawReportsForAttendanceLog(
 ): BrandPerformanceLogEntry[] {
   const targetDate = normalizeDateYMD(log.date);
   const targetBrand = normalizeKey(log.brandHandled);
-  const targetPlat = resolveCheckoutPlatformBucket(log.platform);
+  const targetPlats = resolveCheckoutPlatformBuckets(log.platform);
   if (!targetDate || !targetBrand) return [];
 
   return reportingRows
@@ -490,7 +539,7 @@ export function getCandidateRawReportsForAttendanceLog(
       if (rowDate !== targetDate) return false;
       const rowBrand = normalizeKey(row.brandName || brandIdToNameMap[row.brandId] || row.brandId);
       if (rowBrand !== targetBrand) return false;
-      return resolveCheckoutPlatformBucket(row.platform) === targetPlat;
+      return targetPlats.includes(resolveCheckoutPlatformBucket(row.platform));
     })
     .sort((a, b) =>
       String(b.dateTime || b.date || "").localeCompare(String(a.dateTime || a.date || "")),
@@ -532,27 +581,31 @@ export function matchReportingBrandWithAttendance(
   }
 
   // Group attended logs by the same (date|brand|platformBucket)
+  // Mirroring logs (e.g. "Shopee & TikTok") participate in BOTH shopee and tiktok buckets
   const logsByDayKey = new Map<string, AttendanceLog[]>();
   for (const log of attendedLogs) {
     const dateYmd = normalizeDateYMD(log.date);
     const brandNorm = normalizeKey(log.brandHandled);
-    const platBucket = resolveCheckoutPlatformBucket(log.platform);
-    const dayKey = `${dateYmd}|${brandNorm}|${platBucket}`;
-    const list = logsByDayKey.get(dayKey) || [];
-    list.push(log);
-    logsByDayKey.set(dayKey, list);
+    const platBuckets = resolveCheckoutPlatformBuckets(log.platform);
+    for (const platBucket of platBuckets) {
+      const dayKey = `${dateYmd}|${brandNorm}|${platBucket}`;
+      const list = logsByDayKey.get(dayKey) || [];
+      list.push(log);
+      logsByDayKey.set(dayKey, list);
+    }
   }
 
   const results: MatchedAttendancePerformanceRow[] = [];
 
   for (const [dayKey, dayLogs] of logsByDayKey.entries()) {
+    const dayPlatformBucket = (dayKey.split("|")[2] || "other") as "shopee" | "tiktok" | "other";
     const dayReports = reportsByDayKey.get(dayKey) || [];
 
     if (dayReports.length === 0) {
       for (const log of dayLogs) {
         results.push({
           log,
-          platformBucket: resolveCheckoutPlatformBucket(log.platform),
+          platformBucket: dayPlatformBucket,
           matchType: "unmatched",
           matchedReportCount: 0,
           matchedReportIds: [],
@@ -569,7 +622,7 @@ export function matchReportingBrandWithAttendance(
           brandConversionRate: 0,
           brandCtr: 0,
           brandDurationHours: 0,
-          checkoutGmv: extractCheckoutGmv(log),
+          checkoutGmv: extractCheckoutGmv(log, dayPlatformBucket),
         });
       }
       continue;
@@ -651,7 +704,7 @@ export function matchReportingBrandWithAttendance(
         return 0;
       };
 
-      const logPlatformBucket = resolveCheckoutPlatformBucket(log.platform);
+      const logPlatformBucket = dayPlatformBucket;
 
       const accumulateReportMetrics = (rep: BrandPerformanceLogEntry, divisor: number) => {
         brandGmv += (Number(rep.gmv) || 0) / divisor;
@@ -720,7 +773,7 @@ export function matchReportingBrandWithAttendance(
         }
       }
 
-      const platformBucket = resolveCheckoutPlatformBucket(log.platform);
+      const platformBucket = dayPlatformBucket;
       const brandAvgViewDurationSec =
         avgViewDurationCount > 0 ? Math.round((avgViewDurationSum / avgViewDurationCount) * 10) / 10 : 0;
       const ctrDenom = brandImpressions > 0 ? brandImpressions : brandViews;
@@ -755,7 +808,7 @@ export function matchReportingBrandWithAttendance(
         brandConversionRate,
         brandCtr,
         brandDurationHours: Math.round(brandDurationHours * 10) / 10,
-        checkoutGmv: extractCheckoutGmv(log),
+        checkoutGmv: extractCheckoutGmv(log, dayPlatformBucket),
       });
     }
   }
@@ -765,6 +818,66 @@ export function matchReportingBrandWithAttendance(
     if (dateCmp !== 0) return dateCmp;
     return b.brandGmv - a.brandGmv;
   });
+}
+
+export function mergeMatchedRowsByLogId(
+  matchedRows: MatchedAttendancePerformanceRow[],
+): Map<string, MatchedAttendancePerformanceRow> {
+  const matchPriority: Record<MatchedAttendancePerformanceRow["matchType"], number> = {
+    shift_exact: 3,
+    time_window: 2,
+    daily_prorata: 1,
+    unmatched: 0,
+  };
+  const map = new Map<string, MatchedAttendancePerformanceRow>();
+  for (const r of matchedRows) {
+    const existing = map.get(r.log.id);
+    if (!existing) {
+      map.set(r.log.id, {
+        ...r,
+        matchedReportIds: [...(r.matchedReportIds || [])],
+        matchedReports: [...(r.matchedReports || [])],
+      });
+      continue;
+    }
+    const mergedReportIds = Array.from(
+      new Set([...(existing.matchedReportIds || []), ...(r.matchedReportIds || [])]),
+    );
+    const seenRepIds = new Set((existing.matchedReports || []).map((rep) => rep.id));
+    const mergedReports = [
+      ...(existing.matchedReports || []),
+      ...(r.matchedReports || []).filter((rep) => !seenRepIds.has(rep.id)),
+    ];
+    const bestMatchType =
+      matchPriority[r.matchType] > matchPriority[existing.matchType]
+        ? r.matchType
+        : existing.matchType;
+    const avgDurCount =
+      (existing.brandAvgViewDurationSec > 0 ? 1 : 0) + (r.brandAvgViewDurationSec > 0 ? 1 : 0);
+    const mergedAvgViewDur =
+      avgDurCount > 0
+        ? Math.round(((existing.brandAvgViewDurationSec + r.brandAvgViewDurationSec) / avgDurCount) * 10) / 10
+        : 0;
+    map.set(r.log.id, {
+      ...existing,
+      matchType: bestMatchType,
+      matchedReportCount: existing.matchedReportCount + r.matchedReportCount,
+      matchedReportIds: mergedReportIds,
+      matchedReports: mergedReports,
+      sharedHostCount: Math.max(existing.sharedHostCount, r.sharedHostCount),
+      brandGmv: existing.brandGmv + r.brandGmv,
+      brandOrders: Math.round((existing.brandOrders + r.brandOrders) * 10) / 10,
+      brandProductsSold: Math.round((existing.brandProductsSold + r.brandProductsSold) * 10) / 10,
+      brandViews: existing.brandViews + r.brandViews,
+      brandClicks: Math.round((existing.brandClicks + r.brandClicks) * 10) / 10,
+      brandBuyers: Math.round((existing.brandBuyers + r.brandBuyers) * 10) / 10,
+      brandImpressions: existing.brandImpressions + r.brandImpressions,
+      brandAvgViewDurationSec: mergedAvgViewDur,
+      brandDurationHours: Math.round((existing.brandDurationHours + r.brandDurationHours) * 10) / 10,
+      checkoutGmv: existing.checkoutGmv + r.checkoutGmv,
+    });
+  }
+  return map;
 }
 
 export function buildReportingMatchedHostPerformance(
@@ -781,6 +894,9 @@ export function buildReportingMatchedHostPerformance(
       _impressionsSum: number;
       _crSum: number;
       _crCount: number;
+      _seenLogIds: Set<string>;
+      _matchedLogIds: Set<string>;
+      _fallbackDurLogIds: Set<string>;
     }
   >();
 
@@ -819,13 +935,18 @@ export function buildReportingMatchedHostPerformance(
         _impressionsSum: 0,
         _crSum: 0,
         _crCount: 0,
+        _seenLogIds: new Set<string>(),
+        _matchedLogIds: new Set<string>(),
+        _fallbackDurLogIds: new Set<string>(),
       };
       map.set(hostKey, entry);
     }
 
-    entry.totalAttendedSessions += 1;
+    const logId = log.id || `${log.date}_${log.shiftHours}_${log.brandHandled}_${entry._seenLogIds.size}`;
+    entry._seenLogIds.add(logId);
+
     if (row.matchType !== "unmatched") {
-      entry.matchedSessions += 1;
+      entry._matchedLogIds.add(logId);
       if (row.brandAvgViewDurationSec > 0) {
         entry._avgDurSum += row.brandAvgViewDurationSec;
         entry._avgDurCount += 1;
@@ -836,8 +957,6 @@ export function buildReportingMatchedHostPerformance(
         entry._crSum += row.brandConversionRate;
         entry._crCount += 1;
       }
-    } else {
-      entry.unmatchedSessions += 1;
     }
 
     entry.totalGmv += row.brandGmv;
@@ -845,8 +964,12 @@ export function buildReportingMatchedHostPerformance(
     entry.totalOrders += row.brandOrders;
     entry.totalProductsSold += row.brandProductsSold;
     entry.totalViews += row.brandViews;
-    const dur = row.brandDurationHours > 0 ? row.brandDurationHours : extractCheckoutDuration(log);
-    entry.totalDurationHours += dur;
+    if (row.brandDurationHours > 0) {
+      entry.totalDurationHours += row.brandDurationHours;
+    } else if (!entry._fallbackDurLogIds.has(logId)) {
+      entry._fallbackDurLogIds.add(logId);
+      entry.totalDurationHours += extractCheckoutDuration(log);
+    }
 
     if (row.platformBucket === "shopee") {
       entry.shopeeSessions += 1;
@@ -858,21 +981,43 @@ export function buildReportingMatchedHostPerformance(
   }
 
   return Array.from(map.values())
-    .map(({ _avgDurSum, _avgDurCount, _clicksSum, _impressionsSum, _crSum, _crCount, ...item }) => ({
-      ...item,
-      totalOrders: Math.round(item.totalOrders),
-      totalProductsSold: Math.round(item.totalProductsSold),
-      totalDurationHours: Math.round(item.totalDurationHours * 10) / 10,
-      avgGmvPerSession:
-        item.matchedSessions > 0 ? Math.round(item.totalGmv / item.matchedSessions) : 0,
-      avgGmvPerHour:
-        item.totalDurationHours > 0 ? Math.round(item.totalGmv / item.totalDurationHours) : 0,
-      avgViewDurationSec:
-        _avgDurCount > 0 ? Math.round((_avgDurSum / _avgDurCount) * 10) / 10 : 0,
-      conversionRate:
-        _crCount > 0 ? Math.round((_crSum / _crCount) * 100) / 100 : 0,
-      ctr:
-        _impressionsSum > 0 ? Math.round((_clicksSum / _impressionsSum) * 10000) / 100 : 0,
-    }))
+    .map(
+      ({
+        _avgDurSum,
+        _avgDurCount,
+        _clicksSum,
+        _impressionsSum,
+        _crSum,
+        _crCount,
+        _seenLogIds,
+        _matchedLogIds,
+        _fallbackDurLogIds,
+        ...item
+      }) => {
+        const totalAttendedSessions = _seenLogIds.size;
+        const matchedSessions = _matchedLogIds.size;
+        const unmatchedSessions = Math.max(0, totalAttendedSessions - matchedSessions);
+        const totalDurationHours = Math.round(item.totalDurationHours * 10) / 10;
+        return {
+          ...item,
+          totalAttendedSessions,
+          matchedSessions,
+          unmatchedSessions,
+          totalOrders: Math.round(item.totalOrders),
+          totalProductsSold: Math.round(item.totalProductsSold),
+          totalDurationHours,
+          avgGmvPerSession:
+            matchedSessions > 0 ? Math.round(item.totalGmv / matchedSessions) : 0,
+          avgGmvPerHour:
+            totalDurationHours > 0 ? Math.round(item.totalGmv / totalDurationHours) : 0,
+          avgViewDurationSec:
+            _avgDurCount > 0 ? Math.round((_avgDurSum / _avgDurCount) * 10) / 10 : 0,
+          conversionRate:
+            _crCount > 0 ? Math.round((_crSum / _crCount) * 100) / 100 : 0,
+          ctr:
+            _impressionsSum > 0 ? Math.round((_clicksSum / _impressionsSum) * 10000) / 100 : 0,
+        };
+      },
+    )
     .sort((a, b) => b.totalGmv - a.totalGmv || b.totalAttendedSessions - a.totalAttendedSessions);
 }
