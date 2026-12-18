@@ -263,6 +263,7 @@ import {
   buildDailyChart,
   buildMonthlyChart,
   buildAvailableCutoffMonths,
+  formatCutoffPeriodOptionLabel,
   getIndonesianMonthLabel,
   getLogDateInput,
   getMonthOffset,
@@ -4683,7 +4684,7 @@ export default function App() {
       customAlert("Pilih 1 periode cut-off terlebih dahulu.");
       return;
     }
-    const label = formatCutoffPeriodLabel(period);
+    const label = formatCutoffPeriodOptionLabel(period);
     const confirmMsg = nextPublished
       ? `Terbitkan slip gaji periode ${label} ke seluruh akun Host?`
       : `Tarik kembali slip gaji periode ${label} menjadi Belum Diterbitkan (tidak tampil di akun Host)?`;
@@ -10863,7 +10864,7 @@ export default function App() {
                       const isPeriodPublished = Boolean(publishEntry?.published);
                       const isMasterRole = authSession?.role === "master";
                       const periodLabelText = canPickSpecificPeriod
-                        ? formatCutoffPeriodLabel(currentActiveCutoff)
+                        ? formatCutoffPeriodOptionLabel(currentActiveCutoff)
                         : "Semua Periode";
                       const publishedAtText = publishEntry?.publishedAt
                         ? new Date(publishEntry.publishedAt).toLocaleString("id-ID", {
