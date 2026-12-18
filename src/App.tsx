@@ -272,7 +272,13 @@ import { filterItemsWithinDateRange } from "./shared/utils/reportingDeletion";
 import { buildLiveReportViewModel } from "./shared/utils/liveReporting";
 import { buildEngagementReportViewModel } from "./shared/utils/engagementReporting";
 import { buildActiveReportBrandUploadHistory } from "./shared/utils/uploadHistory";
-import { buildHostReportList, HostReportRow } from "./shared/utils/salaryReporting";
+import {
+  buildHostReportList,
+  HostReportRow,
+  normalizePublishedPayslipPeriods,
+  PUBLISHED_PAYSLIP_PERIODS_KEY,
+  type PublishedPayslipPeriodsMap,
+} from "./shared/utils/salaryReporting";
 import {
   buildReportChartData,
   filterReportLogs,
@@ -946,6 +952,9 @@ export default function App() {
   const [clientBrands, _setClientBrands] = useState<ClientBrand[]>([]);
   const [violations, setViolations] = useState<any[]>([]);
   const [overtimes, setOvertimes] = useState<OvertimeRecord[]>([]);
+  const [publishedPayslipPeriods, setPublishedPayslipPeriods] =
+    useState<PublishedPayslipPeriodsMap>({});
+  const [isUpdatingPayslipPublish, setIsUpdatingPayslipPublish] = useState(false);
   const [isOvertimeModalOpen, setIsOvertimeModalOpen] = useState(false);
   const [overtimeModalHostId, setOvertimeModalHostId] = useState('');
 
@@ -1266,6 +1275,20 @@ export default function App() {
               if (!cancelled) setOvertimes(data);
             })
             .catch((err) => console.error("Error loading overtimes:", err)),
+        );
+
+        // Published Payslip Periods (Master Admin -> Host Account)
+        loadTasks.push(
+          settingsApi
+            .get<PublishedPayslipPeriodsMap>(PUBLISHED_PAYSLIP_PERIODS_KEY)
+            .then((data) => {
+              if (!cancelled) {
+                setPublishedPayslipPeriods(normalizePublishedPayslipPeriods(data));
+              }
+            })
+            .catch(() => {
+              // Ignore if not configured yet
+            }),
         );
 
         // 2. hosts
@@ -4648,6 +4671,53 @@ export default function App() {
     salaryRecapLocationTab,
   ]);
 
+  const handleTogglePublishPayslipPeriod = async (
+    period: string,
+    nextPublished: boolean,
+  ) => {
+    if (authSession?.role !== "master") {
+      customAlert("Hanya Master Admin yang dapat menerbitkan atau menarik slip gaji.");
+      return;
+    }
+    if (!period || period === "Semua" || !/^\d{4}-\d{2}$/.test(period)) {
+      customAlert("Pilih 1 periode cut-off terlebih dahulu.");
+      return;
+    }
+    const label = formatCutoffPeriodLabel(period);
+    const confirmMsg = nextPublished
+      ? `Terbitkan slip gaji periode ${label} ke seluruh akun Host?`
+      : `Tarik kembali slip gaji periode ${label} menjadi Belum Diterbitkan (tidak tampil di akun Host)?`;
+    if (!window.confirm(confirmMsg)) return;
+
+    setIsUpdatingPayslipPublish(true);
+    try {
+      const nextMap: PublishedPayslipPeriodsMap = {
+        ...publishedPayslipPeriods,
+        [period]: nextPublished
+          ? {
+              published: true,
+              publishedAt: new Date().toISOString(),
+              publishedBy: "Master Admin",
+            }
+          : {
+              published: false,
+            },
+      };
+      await settingsApi.save(PUBLISHED_PAYSLIP_PERIODS_KEY, nextMap);
+      setPublishedPayslipPeriods(nextMap);
+      customAlert(
+        nextPublished
+          ? `✅ Slip gaji periode ${label} berhasil diterbitkan ke akun Host.`
+          : `Slip gaji periode ${label} dikembalikan ke status Belum Diterbitkan.`,
+      );
+    } catch (err: any) {
+      console.error("Failed to update published payslip periods:", err);
+      customAlert(err?.message || "Gagal memperbarui status penerbitan slip gaji.");
+    } finally {
+      setIsUpdatingPayslipPublish(false);
+    }
+  };
+
   const handleExportSalaryRecapExcel = useCallback(() => {
     if (!filteredHostReportList || filteredHostReportList.length === 0) {
       customAlert("Tidak ada data rekap gaji host untuk diekspor.");
@@ -6205,6 +6275,7 @@ export default function App() {
           brandPerformanceLogs={brandPerformanceLogs}
           salarySettings={salarySettings}
           overtimes={overtimes}
+          publishedPayslipPeriods={publishedPayslipPeriods}
           onOpenFullReporting={(brandId) => setHostActiveReportingBrandId(brandId)}
           onRefreshData={async () => window.location.reload()}
           onUpdateHost={handleUpdateHost}
@@ -10775,6 +10846,136 @@ export default function App() {
                                 )}
                               </div>
                             </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* STATUS PENERBITAN SLIP GAJI HOST (MASTER ADMIN ONLY) */}
+                    {(() => {
+                      const canPickSpecificPeriod =
+                        Boolean(currentActiveCutoff) &&
+                        currentActiveCutoff !== "Semua" &&
+                        /^\d{4}-\d{2}$/.test(currentActiveCutoff);
+                      const publishEntry = canPickSpecificPeriod
+                        ? publishedPayslipPeriods[currentActiveCutoff]
+                        : undefined;
+                      const isPeriodPublished = Boolean(publishEntry?.published);
+                      const isMasterRole = authSession?.role === "master";
+                      const periodLabelText = canPickSpecificPeriod
+                        ? formatCutoffPeriodLabel(currentActiveCutoff)
+                        : "Semua Periode";
+                      const publishedAtText = publishEntry?.publishedAt
+                        ? new Date(publishEntry.publishedAt).toLocaleString("id-ID", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : null;
+
+                      return (
+                        <div className="px-4 md:px-0 mb-4">
+                          <div
+                            className={`rounded-2xl border p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs ${
+                              isPeriodPublished
+                                ? "bg-emerald-50/70 border-emerald-200/80"
+                                : "bg-amber-50/60 border-amber-200/80"
+                            }`}
+                          >
+                            <div className="flex items-start sm:items-center gap-3 min-w-0">
+                              <div
+                                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                                  isPeriodPublished
+                                    ? "bg-emerald-600 text-white"
+                                    : "bg-amber-500 text-white"
+                                }`}
+                              >
+                                {isPeriodPublished ? (
+                                  <CheckCircle2 className="w-4 h-4" />
+                                ) : (
+                                  <Clock className="w-4 h-4" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-xs font-black text-slate-900">
+                                    Slip Gaji Host — {periodLabelText}
+                                  </span>
+                                  {canPickSpecificPeriod && (
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+                                        isPeriodPublished
+                                          ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                          : "bg-amber-100 text-amber-800 border-amber-300"
+                                      }`}
+                                    >
+                                      {isPeriodPublished
+                                        ? "Sudah Diterbitkan"
+                                        : "Belum Diterbitkan"}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-slate-600 mt-0.5">
+                                  {!canPickSpecificPeriod
+                                    ? "Pilih 1 periode cut-off tertentu pada filter tanggal untuk menerbitkan slip gaji ke akun Host."
+                                    : isPeriodPublished
+                                      ? `Sudah masuk ke akun Host${publishedAtText ? ` pada ${publishedAtText}` : ""}.`
+                                      : "Belum tampil di akun Host sampai diterbitkan oleh Master Admin."}
+                                </p>
+                              </div>
+                            </div>
+
+                            {canPickSpecificPeriod && (
+                              <div className="flex items-center gap-2 shrink-0">
+                                {isMasterRole ? (
+                                  isPeriodPublished ? (
+                                    <button
+                                      type="button"
+                                      disabled={isUpdatingPayslipPublish}
+                                      onClick={() =>
+                                        handleTogglePublishPayslipPeriod(
+                                          currentActiveCutoff,
+                                          false,
+                                        )
+                                      }
+                                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+                                    >
+                                      <XCircle className="w-3.5 h-3.5" />
+                                      <span>
+                                        {isUpdatingPayslipPublish
+                                          ? "Memproses..."
+                                          : "Tarik Kembali"}
+                                      </span>
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={isUpdatingPayslipPublish}
+                                      onClick={() =>
+                                        handleTogglePublishPayslipPeriod(
+                                          currentActiveCutoff,
+                                          true,
+                                        )
+                                      }
+                                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                                    >
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      <span>
+                                        {isUpdatingPayslipPublish
+                                          ? "Menerbitkan..."
+                                          : "Terbitkan Slip Gaji"}
+                                      </span>
+                                    </button>
+                                  )
+                                ) : (
+                                  <span className="text-[10.5px] font-semibold text-slate-500 bg-white/80 border border-slate-200 px-2.5 py-1.5 rounded-lg">
+                                    Khusus Master Admin
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       );

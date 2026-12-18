@@ -23,7 +23,13 @@ import {
 import AnalysisPerformanceTab from '../reporting/AnalysisPerformanceTab';
 import { MobileLiveDailyTable } from '../reporting/MobileLiveDailyTable';
 import { MobileLiveMetricsPanel } from '../reporting/MobileLiveMetricsPanel';
-import { buildHostReportList, HostReportRow, HostSalarySettings } from '../../shared/utils/salaryReporting';
+import {
+  buildHostReportList,
+  getPublishedPayslipPeriodKeys,
+  HostReportRow,
+  HostSalarySettings,
+  type PublishedPayslipPeriodsMap,
+} from '../../shared/utils/salaryReporting';
 import type { OvertimeRecord } from '../../types';
 import { formatIDR } from '../../shared/utils/currency';
 import HostSlipGajiModal from './HostSlipGajiModal';
@@ -348,6 +354,7 @@ interface HostDashboardProps {
   brandPerformanceLogs: any[];
   salarySettings?: HostSalarySettings;
   overtimes?: OvertimeRecord[];
+  publishedPayslipPeriods?: PublishedPayslipPeriodsMap;
   onOpenFullReporting?: (brandId: string) => void;
   onRefreshData?: () => Promise<void>;
   onUpdateHost?: (hostId: string, fields: any, silent?: boolean) => Promise<void> | void;
@@ -408,6 +415,7 @@ export default function HostDashboard({
   brandPerformanceLogs,
   salarySettings,
   overtimes,
+  publishedPayslipPeriods,
   onOpenFullReporting,
   onRefreshData,
   onUpdateHost,
@@ -1376,42 +1384,29 @@ export default function HostDashboard({
     return { hadir, telat, tidakHadir };
   }, [hostLogs, hostCutoffPeriod]);
 
-  // Hanya periode cut-off yang sudah selesai (tanggal 15 sudah terlewati)
-  const completedCutoffMonths = useMemo(() => {
-    const todayStr = getLocalTodayYMD();
+  // Hanya periode cut-off yang sudah DITERBITKAN oleh Master Admin yang tampil di akun Host
+  const publishedCutoffMonths = useMemo(
+    () => getPublishedPayslipPeriodKeys(publishedPayslipPeriods),
+    [publishedPayslipPeriods],
+  );
 
-    const completed = (availableCutoffMonths || []).filter((period) => {
-      if (!period || period === 'Semua') return false;
-      const [yrStr, moStr] = period.split('-');
-      const y = Number(yrStr);
-      const m = Number(moStr);
-      if (!y || !m) return false;
-      const endDate = `${y}-${String(m).padStart(2, '0')}-15`;
-      return todayStr > endDate;
-    });
-
-    const currentOngoing = getCutoffMonthForDate(todayStr);
-    const latestFinished = getPreviousCutoffMonth(currentOngoing);
-
-    if (!completed.includes(latestFinished)) {
-      completed.unshift(latestFinished);
-    }
-
-    return Array.from(new Set(completed)).sort().reverse();
-  }, [availableCutoffMonths]);
-
-  // State terpisah untuk cut off slip gaji di menu Akun (default: periode selesai terbaru)
+  // State terpisah untuk cut off slip gaji di menu Akun (default: periode diterbitkan terbaru)
   const [salaryCutoffPeriod, setSalaryCutoffPeriod] = useState<string>('');
 
   useEffect(() => {
-    if (completedCutoffMonths.length > 0) {
-      if (!salaryCutoffPeriod || !completedCutoffMonths.includes(salaryCutoffPeriod)) {
-        setSalaryCutoffPeriod(completedCutoffMonths[0]);
+    if (publishedCutoffMonths.length > 0) {
+      if (!salaryCutoffPeriod || !publishedCutoffMonths.includes(salaryCutoffPeriod)) {
+        setSalaryCutoffPeriod(publishedCutoffMonths[0]);
       }
+    } else if (salaryCutoffPeriod) {
+      setSalaryCutoffPeriod('');
     }
-  }, [completedCutoffMonths, salaryCutoffPeriod]);
+  }, [publishedCutoffMonths, salaryCutoffPeriod]);
 
-  const activeSalaryCutoff = salaryCutoffPeriod || completedCutoffMonths[0] || '';
+  const activeSalaryCutoff =
+    salaryCutoffPeriod && publishedCutoffMonths.includes(salaryCutoffPeriod)
+      ? salaryCutoffPeriod
+      : publishedCutoffMonths[0] || '';
 
   const hostSalaryReport = useMemo(() => {
     if (!activeHostObj || !activeSalaryCutoff) return null;
@@ -2881,25 +2876,32 @@ export default function HostDashboard({
                     </div>
                   )}
 
-                  {/* Informasi Gaji & Slip Gaji Berdasarkan Perhitungan Absen */}
-                  {hostSalaryReport && (
+                  {/* Informasi Gaji & Slip Gaji Berdasarkan Periode yang Sudah Diterbitkan Master Admin */}
+                  {hostSalaryReport ? (
                     <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-blue-950 rounded-2xl p-4 text-white shadow-md relative overflow-hidden">
                       <div className="absolute -right-10 -bottom-10 w-36 h-36 bg-blue-500/20 rounded-full blur-2xl pointer-events-none" />
                       
                       <div className="relative z-10 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center text-blue-300">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center text-blue-300 shrink-0">
                               <DollarSign size={16} />
                             </div>
-                            <div>
-                              <span className="text-xs font-bold text-blue-200 block">Slip Gaji & Total Gaji</span>
-                              <span className="text-[10px] text-slate-300">Periode Selesai: {formatShortCutoff(activeSalaryCutoff)}</span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-bold text-blue-200">Slip Gaji &amp; Total Gaji</span>
+                                <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                                  Diterbitkan
+                                </span>
+                              </div>
+                              <span className="text-[10px] text-slate-300 block truncate">
+                                Periode: {formatShortCutoff(activeSalaryCutoff)}
+                              </span>
                             </div>
                           </div>
                           
-                          {/* Cutoff Selector - Hanya Periode yang Sudah Selesai */}
-                          <div className="relative">
+                          {/* Cutoff Selector - Hanya Periode yang Sudah Diterbitkan Master Admin */}
+                          <div className="relative shrink-0">
                             <div className="flex items-center gap-1 bg-white/10 hover:bg-white/20 border border-white/15 rounded-lg px-2 py-1 text-[10px] font-bold text-blue-100 pointer-events-none">
                               <span>Pilih Periode</span>
                               <ChevronDown size={12} />
@@ -2909,9 +2911,9 @@ export default function HostDashboard({
                               onChange={(e) => setSalaryCutoffPeriod(e.target.value)}
                               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                             >
-                              {completedCutoffMonths.map((p) => (
+                              {publishedCutoffMonths.map((p) => (
                                 <option key={p} value={p} className="text-slate-800 bg-white">
-                                  {formatShortCutoff(p)} (Selesai)
+                                  {formatShortCutoff(p)} (Diterbitkan)
                                 </option>
                               ))}
                             </select>
@@ -3172,6 +3174,29 @@ export default function HostDashboard({
                           <FileText size={15} />
                           <span>Lihat & Cetak Slip Gaji Resmi</span>
                         </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-blue-950 rounded-2xl p-4 text-white shadow-md relative overflow-hidden">
+                      <div className="absolute -right-10 -bottom-10 w-32 h-32 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
+                      <div className="relative z-10 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center text-blue-300">
+                              <DollarSign size={16} />
+                            </div>
+                            <div>
+                              <span className="text-xs font-bold text-blue-200 block">Slip Gaji &amp; Total Gaji</span>
+                              <span className="text-[10px] text-slate-300">Menunggu penerbitan Master Admin</span>
+                            </div>
+                          </div>
+                          <span className="text-[9.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30">
+                            Belum Diterbitkan
+                          </span>
+                        </div>
+                        <div className="bg-white/5 border border-white/10 rounded-xl p-3 text-[11px] text-slate-300 leading-relaxed">
+                          Slip gaji dan rincian payroll akan otomatis muncul di sini setelah <strong className="text-white">Master Admin</strong> menerbitkan periode gaji terkait.
+                        </div>
                       </div>
                     </div>
                   )}

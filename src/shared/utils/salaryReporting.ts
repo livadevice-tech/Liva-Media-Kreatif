@@ -1,5 +1,44 @@
 import type { AttendanceLog, HostEmployee, OvertimeRecord } from "../../types";
 
+export const PUBLISHED_PAYSLIP_PERIODS_KEY = "liva_published_payslip_periods";
+
+export interface PublishedPayslipPeriodEntry {
+  published: boolean;
+  publishedAt?: string;
+  publishedBy?: string;
+}
+
+export type PublishedPayslipPeriodsMap = Record<string, PublishedPayslipPeriodEntry>;
+
+export function normalizePublishedPayslipPeriods(raw: unknown): PublishedPayslipPeriodsMap {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: PublishedPayslipPeriodsMap = {};
+  for (const [period, val] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanPeriod = String(period || "").trim();
+    if (!/^\d{4}-\d{2}$/.test(cleanPeriod)) continue;
+    if (typeof val === "boolean") {
+      if (val) result[cleanPeriod] = { published: true };
+    } else if (val && typeof val === "object") {
+      const obj = val as Record<string, unknown>;
+      result[cleanPeriod] = {
+        published: Boolean(obj.published),
+        publishedAt: typeof obj.publishedAt === "string" ? obj.publishedAt : undefined,
+        publishedBy: typeof obj.publishedBy === "string" ? obj.publishedBy : undefined,
+      };
+    }
+  }
+  return result;
+}
+
+export function getPublishedPayslipPeriodKeys(map?: PublishedPayslipPeriodsMap | null): string[] {
+  if (!map || typeof map !== "object") return [];
+  return Object.entries(map)
+    .filter(([, entry]) => Boolean(entry?.published))
+    .map(([period]) => period)
+    .sort()
+    .reverse();
+}
+
 export type HostSalarySettings = {
   overtimePayPerHour?: number;
   tanggamusBackupPay?: number;

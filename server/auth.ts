@@ -145,6 +145,9 @@ function getAdminRequiredTabs(path: string): readonly string[] | null {
   ) {
     return ["live_operations", "dashboard_utama", "settings"];
   }
+  if (isPathUnder(path, "/settings/liva_published_payslip_periods")) {
+    return ["rekap_gaji", "dashboard_utama", "settings"];
+  }
   if (isPathUnder(path, "/settings")) return MODULE_TAB_REQUIREMENTS.settings;
   if (isPathUnder(path, "/signatures")) return MODULE_TAB_REQUIREMENTS.signatures;
   if (isPathUnder(path, "/chat")) return MODULE_TAB_REQUIREMENTS.chat;
@@ -166,6 +169,13 @@ export function isRequestAllowed(
   if (session.role === "master") return true;
 
   if (session.role === "admin") {
+    // Only Master Admin may publish or unpublish host payslip periods
+    if (
+      isPathUnder(path, "/settings/liva_published_payslip_periods") &&
+      method !== "GET"
+    ) {
+      return false;
+    }
     const requiredTabs = getAdminRequiredTabs(path);
     if (!requiredTabs || !canAccessAnyTab(session.accessTabs, requiredTabs)) {
       return false;
@@ -197,7 +207,8 @@ export function isRequestAllowed(
       ((method === "GET" || method === "POST") && path === "/host-requests") ||
       ((method === "PUT" || method === "DELETE") && isPathUnder(path, "/host-requests")) ||
       (method === "GET" && path === "/settings/liva_global_configs") ||
-      (method === "GET" && path === "/settings/liva_checkout_config")
+      (method === "GET" && path === "/settings/liva_checkout_config") ||
+      (method === "GET" && path === "/settings/liva_published_payslip_periods")
     );
   }
 

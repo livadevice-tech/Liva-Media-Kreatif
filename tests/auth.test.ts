@@ -160,3 +160,37 @@ test("admin sessions with editableTabs can view/create/delete accessible tabs bu
   assert.equal(isRequestAllowed(masterSession, "PUT", "/client-brands/b_1"), true);
   assert.equal(isRequestAllowed(masterSession, "POST", "/admin-accounts"), true);
 });
+
+test("only master admin can publish/unpublish host payslip periods while host and admin can read", () => {
+  const masterSession = { role: "master" as const, subjectId: "master", expiresAt: 1 };
+  const adminSession = {
+    role: "admin" as const,
+    subjectId: "admin_1",
+    expiresAt: 1,
+    accessTabs: ["rekap_gaji", "settings"],
+    editableTabs: ["rekap_gaji", "settings"],
+  };
+  const hostSession = { role: "host" as const, subjectId: "host_1", expiresAt: 1 };
+
+  assert.equal(
+    isRequestAllowed(masterSession, "PUT", "/settings/liva_published_payslip_periods"),
+    true,
+  );
+  assert.equal(
+    isRequestAllowed(adminSession, "GET", "/settings/liva_published_payslip_periods"),
+    true,
+  );
+  assert.equal(
+    isRequestAllowed(adminSession, "PUT", "/settings/liva_published_payslip_periods"),
+    false,
+  );
+  assert.equal(
+    isRequestAllowed(hostSession, "GET", "/settings/liva_published_payslip_periods"),
+    true,
+  );
+  assert.equal(
+    isRequestAllowed(hostSession, "PUT", "/settings/liva_published_payslip_periods"),
+    false,
+  );
+  assert.equal(isRequestAllowed(hostSession, "GET", "/overtimes"), true);
+});

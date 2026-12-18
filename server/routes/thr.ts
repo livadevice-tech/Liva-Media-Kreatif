@@ -49,12 +49,36 @@ function mapItem(row: any) {
   };
 }
 
+async function pruneOrphanHostThrItems(periodId?: string) {
+  try {
+    if (periodId) {
+      await execute(
+        `DELETE FROM thr_items
+         WHERE period_id = ?
+           AND employee_type = 'host'
+           AND (employee_id IS NULL OR employee_id NOT IN (SELECT id FROM hosts))`,
+        [periodId],
+      );
+    } else {
+      await execute(
+        `DELETE FROM thr_items
+         WHERE employee_type = 'host'
+           AND (employee_id IS NULL OR employee_id NOT IN (SELECT id FROM hosts))`,
+        [],
+      );
+    }
+  } catch (err: any) {
+    console.warn("pruneOrphanHostThrItems warning:", err?.message);
+  }
+}
+
 export function registerThrRoutes(app: Express) {
   /**
    * GET /api/thr/periods
    * Ambil semua riwayat periode THR beserta ringkasan metrik budget
    */
   app.get("/api/thr/periods", asyncHandler(async (_req: Request, res: Response) => {
+    await pruneOrphanHostThrItems();
     const rows = await queryMany(`
       SELECT 
         p.*,
@@ -177,6 +201,7 @@ export function registerThrRoutes(app: Express) {
    * Ambil seluruh rincian penerima THR pada periode tertentu
    */
   app.get("/api/thr/periods/:id/items", asyncHandler(async (req: Request, res: Response) => {
+    await pruneOrphanHostThrItems(req.params.id);
     const items = await queryMany(`
       SELECT * FROM thr_items
       WHERE period_id = ?
@@ -319,6 +344,24 @@ export function registerThrRoutes(app: Express) {
 
     if (!Array.isArray(items)) {
       return res.status(400).json({ error: "items harus berupa array" });
+    }
+
+    // Hapus host THR yang sudah tidak ada di daftar hosts atau sudah tidak termasuk hasil sinkronisasi
+    await pruneOrphanHostThrItems(periodId);
+    const keptHostIds = items
+      .filter((it: any) => (it.employeeType || "host") === "host" && it.employeeId)
+      .map((it: any) => String(it.employeeId));
+    if (keptHostIds.length > 0) {
+      const placeholders = keptHostIds.map(() => "?").join(",");
+      await execute(
+        `DELETE FROM thr_items WHERE period_id = ? AND employee_type = 'host' AND employee_id NOT IN (${placeholders})`,
+        [periodId, ...keptHostIds],
+      );
+    } else {
+      await execute(
+        `DELETE FROM thr_items WHERE period_id = ? AND employee_type = 'host'`,
+        [periodId],
+      );
     }
 
     for (const item of items) {

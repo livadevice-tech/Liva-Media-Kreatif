@@ -242,15 +242,15 @@ export const ThrManagementPanel: React.FC<ThrManagementPanelProps> = ({
       const periodObj = periods.find((p) => p.id === periodId);
 
       if (Array.isArray(loadedItems) && loadedItems.length > 0) {
-        // Aturan THR: Hanya Reguler Host & Karyawan Ops yang dimasukkan
+        // Aturan THR: Hanya Reguler Host yang masih terdaftar di data hosts & Karyawan Ops yang dimasukkan
         const validItems = loadedItems.filter((item) => {
           if (item.employeeType === "ops") return true;
-          const hostMatch = hosts.find((h) => h.id === item.employeeId);
-          if (hostMatch) {
-            return isRegulerHost(hostMatch);
+          if (hosts.length === 0) {
+            const roleLower = (item.role || "").toLowerCase();
+            return !roleLower.includes("back up") && !roleLower.includes("backup");
           }
-          const roleLower = (item.role || "").toLowerCase();
-          return !roleLower.includes("back up") && !roleLower.includes("backup");
+          const hostMatch = hosts.find((h) => h.id === item.employeeId);
+          return Boolean(hostMatch) && isRegulerHost(hostMatch!);
         });
         setItems(validItems);
         setHasUnsavedChanges(false);
@@ -272,6 +272,19 @@ export const ThrManagementPanel: React.FC<ThrManagementPanelProps> = ({
       setLoadingItems(false);
     }
   };
+
+  // Pastikan host yang sudah dihapus dari daftar hosts langsung tersaring dari tampilan THR
+  useEffect(() => {
+    if (hosts.length === 0) return;
+    setItems((prev) => {
+      const next = prev.filter((item) => {
+        if (item.employeeType === "ops") return true;
+        const hostMatch = hosts.find((h) => h.id === item.employeeId);
+        return Boolean(hostMatch) && isRegulerHost(hostMatch!);
+      });
+      return next.length === prev.length ? prev : next;
+    });
+  }, [hosts]);
 
   const handleSyncWithHosts = () => {
     if (!currentPeriod) return;
