@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildHostReportList } from "../src/shared/utils/salaryReporting";
+import {
+  buildHostReportList,
+  countPublishedHostsInPeriod,
+  getPublishedPayslipPeriodKeys,
+  isPayslipPublishedForHost,
+  normalizePublishedPayslipPeriods,
+} from "../src/shared/utils/salaryReporting";
 
 test("buildHostReportList calculates regular host salary components", () => {
   const hosts = [
@@ -188,4 +194,38 @@ test("buildHostReportList applies explicit overtime records to selected cutoff",
   assert.equal(resultCutoff11[0].calculatedOvertimePay, 50000);
   assert.equal(resultCutoff11[0].overtimeRecords?.length, 1);
   assert.equal(resultCutoff11[0].netSalary, 150000);
+});
+
+test("published payslip periods support per-host publish, bulk publish, and per-host unpublish", () => {
+  const map = normalizePublishedPayslipPeriods({
+    "2026-12": { published: false, publishedHostIds: ["h1"] },
+    "2026-11": { published: true, unpublishedHostIds: ["h2"] },
+    "2026-10": { published: true },
+  });
+
+  // Per-host publish on 2026-12
+  assert.equal(isPayslipPublishedForHost(map, "2026-12", "h1"), true);
+  assert.equal(isPayslipPublishedForHost(map, "2026-12", "h2"), false);
+
+  // Bulk publish with 1 excluded host on 2026-11
+  assert.equal(isPayslipPublishedForHost(map, "2026-11", "h1"), true);
+  assert.equal(isPayslipPublishedForHost(map, "2026-11", "h2"), false);
+
+  // Bulk publish for all hosts on 2026-10
+  assert.equal(isPayslipPublishedForHost(map, "2026-10", "h1"), true);
+  assert.equal(isPayslipPublishedForHost(map, "2026-10", "h2"), true);
+
+  // Host period lists
+  assert.deepEqual(getPublishedPayslipPeriodKeys(map, "h1"), ["2026-12", "2026-11", "2026-10"]);
+  assert.deepEqual(getPublishedPayslipPeriodKeys(map, "h2"), ["2026-10"]);
+
+  // Counts
+  const statsDec = countPublishedHostsInPeriod(map, "2026-12", ["h1", "h2"]);
+  assert.equal(statsDec.publishedCount, 1);
+  assert.equal(statsDec.somePublished, true);
+  assert.equal(statsDec.allPublished, false);
+
+  const statsOct = countPublishedHostsInPeriod(map, "2026-10", ["h1", "h2"]);
+  assert.equal(statsOct.publishedCount, 2);
+  assert.equal(statsOct.allPublished, true);
 });

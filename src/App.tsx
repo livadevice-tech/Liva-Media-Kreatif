@@ -275,7 +275,9 @@ import { buildEngagementReportViewModel } from "./shared/utils/engagementReporti
 import { buildActiveReportBrandUploadHistory } from "./shared/utils/uploadHistory";
 import {
   buildHostReportList,
+  countPublishedHostsInPeriod,
   HostReportRow,
+  isPayslipPublishedForHost,
   normalizePublishedPayslipPeriods,
   PUBLISHED_PAYSLIP_PERIODS_KEY,
   type PublishedPayslipPeriodsMap,
@@ -4708,12 +4710,82 @@ export default function App() {
       setPublishedPayslipPeriods(nextMap);
       customAlert(
         nextPublished
-          ? `✅ Slip gaji periode ${label} berhasil diterbitkan ke akun Host.`
-          : `Slip gaji periode ${label} dikembalikan ke status Belum Diterbitkan.`,
+          ? `✅ Slip gaji periode ${label} berhasil diterbitkan ke seluruh akun Host.`
+          : `Slip gaji periode ${label} ditarik kembali menjadi Belum Diterbitkan untuk semua Host.`,
       );
     } catch (err: any) {
       console.error("Failed to update published payslip periods:", err);
       customAlert(err?.message || "Gagal memperbarui status penerbitan slip gaji.");
+    } finally {
+      setIsUpdatingPayslipPublish(false);
+    }
+  };
+
+  const handleTogglePublishPayslipHost = async (
+    period: string,
+    hostId: string,
+    hostName: string,
+    nextPublished: boolean,
+  ) => {
+    if (authSession?.role !== "master") {
+      customAlert("Hanya Master Admin yang dapat menerbitkan atau menarik slip gaji.");
+      return;
+    }
+    if (!period || period === "Semua" || !/^\d{4}-\d{2}$/.test(period)) {
+      customAlert("Pilih 1 periode cut-off terlebih dahulu.");
+      return;
+    }
+    setIsUpdatingPayslipPublish(true);
+    try {
+      const prevEntry = publishedPayslipPeriods[period] || { published: false };
+      let nextEntry = { ...prevEntry };
+
+      if (prevEntry.published) {
+        // Mode "Semua diterbitkan" -> kelola pengecualian di unpublishedHostIds
+        const prevUnpub = new Set(prevEntry.unpublishedHostIds || []);
+        if (nextPublished) {
+          prevUnpub.delete(hostId);
+        } else {
+          prevUnpub.add(hostId);
+        }
+        nextEntry = {
+          ...prevEntry,
+          published: true,
+          publishedAt: prevEntry.publishedAt || new Date().toISOString(),
+          publishedBy: prevEntry.publishedBy || "Master Admin",
+          unpublishedHostIds: prevUnpub.size > 0 ? Array.from(prevUnpub) : undefined,
+        };
+      } else {
+        // Mode per-host -> kelola daftar di publishedHostIds
+        const prevPub = new Set(prevEntry.publishedHostIds || []);
+        if (nextPublished) {
+          prevPub.add(hostId);
+        } else {
+          prevPub.delete(hostId);
+        }
+        nextEntry = {
+          ...prevEntry,
+          published: false,
+          publishedAt: nextPublished ? new Date().toISOString() : prevEntry.publishedAt,
+          publishedBy: nextPublished ? "Master Admin" : prevEntry.publishedBy,
+          publishedHostIds: prevPub.size > 0 ? Array.from(prevPub) : undefined,
+        };
+      }
+
+      const nextMap: PublishedPayslipPeriodsMap = {
+        ...publishedPayslipPeriods,
+        [period]: nextEntry,
+      };
+      await settingsApi.save(PUBLISHED_PAYSLIP_PERIODS_KEY, nextMap);
+      setPublishedPayslipPeriods(nextMap);
+      customAlert(
+        nextPublished
+          ? `✅ Slip gaji ${hostName} periode ${formatCutoffPeriodOptionLabel(period)} berhasil diterbitkan.`
+          : `Slip gaji ${hostName} periode ${formatCutoffPeriodOptionLabel(period)} ditarik kembali.`,
+      );
+    } catch (err: any) {
+      console.error("Failed to toggle host payslip publish:", err);
+      customAlert(err?.message || "Gagal memperbarui status penerbitan slip gaji host.");
     } finally {
       setIsUpdatingPayslipPublish(false);
     }
@@ -10852,7 +10924,7 @@ export default function App() {
                       );
                     })()}
 
-                    {/* STATUS PENERBITAN SLIP GAJI HOST (MASTER ADMIN ONLY) */}
+                    {/* STATUS PENERBITAN SLIP GAJI HOST (MASTER ADMIN ONLY — PER HOST & SEMUA) */}
                     {(() => {
                       const canPickSpecificPeriod =
                         Boolean(currentActiveCutoff) &&
@@ -10861,7 +10933,14 @@ export default function App() {
                       const publishEntry = canPickSpecificPeriod
                         ? publishedPayslipPeriods[currentActiveCutoff]
                         : undefined;
-                      const isPeriodPublished = Boolean(publishEntry?.published);
+                      const allHostIdsInPeriod = hostReportList.map((h) => h.id);
+                      const stats = canPickSpecificPeriod
+                        ? countPublishedHostsInPeriod(
+                            publishedPayslipPeriods,
+                            currentActiveCutoff,
+                            allHostIdsInPeriod,
+                          )
+                        : { publishedCount: 0, totalCount: 0, allPublished: false, somePublished: false };
                       const isMasterRole = authSession?.role === "master";
                       const periodLabelText = canPickSpecificPeriod
                         ? formatCutoffPeriodOptionLabel(currentActiveCutoff)
@@ -10880,20 +10959,24 @@ export default function App() {
                         <div className="px-4 md:px-0 mb-4">
                           <div
                             className={`rounded-2xl border p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs ${
-                              isPeriodPublished
+                              stats.allPublished
                                 ? "bg-emerald-50/70 border-emerald-200/80"
-                                : "bg-amber-50/60 border-amber-200/80"
+                                : stats.somePublished
+                                  ? "bg-indigo-50/70 border-indigo-200/80"
+                                  : "bg-amber-50/60 border-amber-200/80"
                             }`}
                           >
                             <div className="flex items-start sm:items-center gap-3 min-w-0">
                               <div
                                 className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                                  isPeriodPublished
+                                  stats.allPublished
                                     ? "bg-emerald-600 text-white"
-                                    : "bg-amber-500 text-white"
+                                    : stats.somePublished
+                                      ? "bg-indigo-600 text-white"
+                                      : "bg-amber-500 text-white"
                                 }`}
                               >
-                                {isPeriodPublished ? (
+                                {stats.allPublished || stats.somePublished ? (
                                   <CheckCircle2 className="w-4 h-4" />
                                 ) : (
                                   <Clock className="w-4 h-4" />
@@ -10907,69 +10990,78 @@ export default function App() {
                                   {canPickSpecificPeriod && (
                                     <span
                                       className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
-                                        isPeriodPublished
+                                        stats.allPublished
                                           ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                                          : "bg-amber-100 text-amber-800 border-amber-300"
+                                          : stats.somePublished
+                                            ? "bg-indigo-100 text-indigo-800 border-indigo-300"
+                                            : "bg-amber-100 text-amber-800 border-amber-300"
                                       }`}
                                     >
-                                      {isPeriodPublished
-                                        ? "Sudah Diterbitkan"
-                                        : "Belum Diterbitkan"}
+                                      {stats.allPublished
+                                        ? `Semua Diterbitkan (${stats.publishedCount}/${stats.totalCount})`
+                                        : stats.somePublished
+                                          ? `Sebagian Diterbitkan (${stats.publishedCount}/${stats.totalCount})`
+                                          : `Belum Diterbitkan (0/${stats.totalCount})`}
                                     </span>
                                   )}
                                 </div>
                                 <p className="text-[11px] text-slate-600 mt-0.5">
                                   {!canPickSpecificPeriod
                                     ? "Pilih 1 periode cut-off tertentu pada filter tanggal untuk menerbitkan slip gaji ke akun Host."
-                                    : isPeriodPublished
-                                      ? `Sudah masuk ke akun Host${publishedAtText ? ` pada ${publishedAtText}` : ""}.`
-                                      : "Belum tampil di akun Host sampai diterbitkan oleh Master Admin."}
+                                    : stats.allPublished
+                                      ? `Sudah masuk ke seluruh akun Host${publishedAtText ? ` (${publishedAtText})` : ""}. Anda tetap bisa tarik/terbitkan satu per satu di baris tiap host.`
+                                      : stats.somePublished
+                                        ? `${stats.publishedCount} dari ${stats.totalCount} host sudah diterbitkan. Terbitkan sisanya satu per satu di baris host atau klik Terbitkan Semua.`
+                                        : "Belum tampil di akun Host. Terbitkan satu per satu di baris tiap host atau klik Terbitkan Semua."}
                                 </p>
                               </div>
                             </div>
 
                             {canPickSpecificPeriod && (
-                              <div className="flex items-center gap-2 shrink-0">
+                              <div className="flex items-center gap-2 shrink-0 flex-wrap">
                                 {isMasterRole ? (
-                                  isPeriodPublished ? (
-                                    <button
-                                      type="button"
-                                      disabled={isUpdatingPayslipPublish}
-                                      onClick={() =>
-                                        handleTogglePublishPayslipPeriod(
-                                          currentActiveCutoff,
-                                          false,
-                                        )
-                                      }
-                                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs shadow-2xs transition-all cursor-pointer disabled:opacity-50"
-                                    >
-                                      <XCircle className="w-3.5 h-3.5" />
-                                      <span>
-                                        {isUpdatingPayslipPublish
-                                          ? "Memproses..."
-                                          : "Tarik Kembali"}
-                                      </span>
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      disabled={isUpdatingPayslipPublish}
-                                      onClick={() =>
-                                        handleTogglePublishPayslipPeriod(
-                                          currentActiveCutoff,
-                                          true,
-                                        )
-                                      }
-                                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer disabled:opacity-50"
-                                    >
-                                      <CheckCircle2 className="w-3.5 h-3.5" />
-                                      <span>
-                                        {isUpdatingPayslipPublish
-                                          ? "Menerbitkan..."
-                                          : "Terbitkan Slip Gaji"}
-                                      </span>
-                                    </button>
-                                  )
+                                  <>
+                                    {!stats.allPublished && (
+                                      <button
+                                        type="button"
+                                        disabled={isUpdatingPayslipPublish}
+                                        onClick={() =>
+                                          handleTogglePublishPayslipPeriod(
+                                            currentActiveCutoff,
+                                            true,
+                                          )
+                                        }
+                                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                                      >
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                        <span>
+                                          {isUpdatingPayslipPublish
+                                            ? "Menerbitkan..."
+                                            : "Terbitkan Semua"}
+                                        </span>
+                                      </button>
+                                    )}
+                                    {(stats.allPublished || stats.somePublished) && (
+                                      <button
+                                        type="button"
+                                        disabled={isUpdatingPayslipPublish}
+                                        onClick={() =>
+                                          handleTogglePublishPayslipPeriod(
+                                            currentActiveCutoff,
+                                            false,
+                                          )
+                                        }
+                                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+                                      >
+                                        <XCircle className="w-3.5 h-3.5" />
+                                        <span>
+                                          {isUpdatingPayslipPublish
+                                            ? "Memproses..."
+                                            : "Tarik Semua"}
+                                        </span>
+                                      </button>
+                                    )}
+                                  </>
                                 ) : (
                                   <span className="text-[10.5px] font-semibold text-slate-500 bg-white/80 border border-slate-200 px-2.5 py-1.5 rounded-lg">
                                     Khusus Master Admin
@@ -11040,6 +11132,33 @@ export default function App() {
                         formatIDR={formatIDR}
                         getAvatarUrl={getAvatarUrl}
                         onUpdateHost={handleUpdateHost}
+                        canPublishPayslip={
+                          authSession?.role === "master" &&
+                          Boolean(currentActiveCutoff) &&
+                          currentActiveCutoff !== "Semua" &&
+                          /^\d{4}-\d{2}$/.test(currentActiveCutoff)
+                        }
+                        isHostPublished={
+                          Boolean(currentActiveCutoff) &&
+                          currentActiveCutoff !== "Semua" &&
+                          /^\d{4}-\d{2}$/.test(currentActiveCutoff)
+                            ? (hId: string) =>
+                                isPayslipPublishedForHost(
+                                  publishedPayslipPeriods,
+                                  currentActiveCutoff,
+                                  hId,
+                                )
+                            : undefined
+                        }
+                        onTogglePublishHost={(hId, hName, nextPub) =>
+                          handleTogglePublishPayslipHost(
+                            currentActiveCutoff,
+                            hId,
+                            hName,
+                            nextPub,
+                          )
+                        }
+                        isUpdatingPublish={isUpdatingPayslipPublish}
                       />
                       {/* DESKTOP VIEW: Rendered as a highly polished, responsive table */}
                       <div className="hidden md:block overflow-x-auto">
@@ -11606,6 +11725,57 @@ export default function App() {
                                               <Clock className="w-3 h-3 text-violet-600" />
                                               Lembur
                                             </button>
+                                            {Boolean(currentActiveCutoff) &&
+                                              currentActiveCutoff !== "Semua" &&
+                                              /^\d{4}-\d{2}$/.test(currentActiveCutoff) &&
+                                              (() => {
+                                                const hostPublished = isPayslipPublishedForHost(
+                                                  publishedPayslipPeriods,
+                                                  currentActiveCutoff,
+                                                  item.id,
+                                                );
+                                                if (authSession?.role === "master") {
+                                                  return (
+                                                    <button
+                                                      type="button"
+                                                      disabled={isUpdatingPayslipPublish}
+                                                      onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        handleTogglePublishPayslipHost(
+                                                          currentActiveCutoff,
+                                                          item.id,
+                                                          item.name,
+                                                          !hostPublished,
+                                                        );
+                                                      }}
+                                                      title={
+                                                        hostPublished
+                                                          ? "Slip gaji host ini sudah diterbitkan (klik untuk tarik kembali)"
+                                                          : "Terbitkan slip gaji khusus host ini ke akun host"
+                                                      }
+                                                      className={`ml-1 px-1.5 py-0.5 text-[10px] font-bold rounded border inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ${
+                                                        hostPublished
+                                                          ? "bg-emerald-50 hover:bg-rose-50 text-emerald-700 hover:text-rose-700 border-emerald-200 hover:border-rose-200"
+                                                          : "bg-amber-50 hover:bg-indigo-600 text-amber-800 hover:text-white border-amber-200 hover:border-indigo-600"
+                                                      }`}
+                                                    >
+                                                      <CheckCircle2 className="w-3 h-3" />
+                                                      <span>{hostPublished ? "Diterbitkan" : "Terbitkan"}</span>
+                                                    </button>
+                                                  );
+                                                }
+                                                return (
+                                                  <span
+                                                    className={`ml-1 px-1.5 py-0.5 text-[9.5px] font-bold rounded border inline-flex items-center gap-1 ${
+                                                      hostPublished
+                                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                        : "bg-slate-100 text-slate-500 border-slate-200"
+                                                    }`}
+                                                  >
+                                                    {hostPublished ? "Diterbitkan" : "Belum Terbit"}
+                                                  </span>
+                                                );
+                                              })()}
                                           </div>
                                           <div className="flex items-center gap-2 flex-wrap mt-0.5">
                                             <div

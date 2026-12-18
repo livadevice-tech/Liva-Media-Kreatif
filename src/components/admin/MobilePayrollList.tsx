@@ -8,6 +8,10 @@ type MobilePayrollListProps = {
   formatIDR: (val: number) => string;
   getAvatarUrl: (name: string) => string;
   onUpdateHost?: (hostId: string, fields: any, silent?: boolean) => void;
+  canPublishPayslip?: boolean;
+  isHostPublished?: (hostId: string) => boolean;
+  onTogglePublishHost?: (hostId: string, hostName: string, nextPublished: boolean) => void;
+  isUpdatingPublish?: boolean;
 };
 
 export const MobilePayrollList: React.FC<MobilePayrollListProps> = ({
@@ -15,6 +19,10 @@ export const MobilePayrollList: React.FC<MobilePayrollListProps> = ({
   formatIDR,
   getAvatarUrl,
   onUpdateHost,
+  canPublishPayslip = false,
+  isHostPublished,
+  onTogglePublishHost,
+  isUpdatingPublish = false,
 }) => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedBankId, setCopiedBankId] = useState<string | null>(null);
@@ -65,6 +73,36 @@ export const MobilePayrollList: React.FC<MobilePayrollListProps> = ({
                     <span className="w-[3px] h-[3px] rounded-full bg-slate-300 shrink-0"></span>
                     <span className="font-bold text-rose-500">{item.countTerlambat || 0} Terlambat</span>
                   </div>
+                  {isHostPublished && (
+                    <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                      {isHostPublished(item.id) ? (
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Slip Diterbitkan
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                          Belum Diterbitkan
+                        </span>
+                      )}
+                      {canPublishPayslip && onTogglePublishHost && (
+                        <button
+                          type="button"
+                          disabled={isUpdatingPublish}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onTogglePublishHost(item.id, item.name, !isHostPublished(item.id));
+                          }}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors disabled:opacity-50 ${
+                            isHostPublished(item.id)
+                              ? "bg-white text-rose-600 border-rose-200 hover:bg-rose-50"
+                              : "bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700"
+                          }`}
+                        >
+                          {isHostPublished(item.id) ? "Tarik" : "Terbitkan"}
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                 </div>
               </div>

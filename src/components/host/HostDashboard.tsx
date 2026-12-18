@@ -1384,10 +1384,10 @@ export default function HostDashboard({
     return { hadir, telat, tidakHadir };
   }, [hostLogs, hostCutoffPeriod]);
 
-  // Hanya periode cut-off yang sudah DITERBITKAN oleh Master Admin yang tampil di akun Host
+  // Hanya periode cut-off yang sudah DITERBITKAN oleh Master Admin untuk host ini yang tampil di akun Host
   const publishedCutoffMonths = useMemo(
-    () => getPublishedPayslipPeriodKeys(publishedPayslipPeriods),
-    [publishedPayslipPeriods],
+    () => getPublishedPayslipPeriodKeys(publishedPayslipPeriods, activeHostObj?.id),
+    [publishedPayslipPeriods, activeHostObj?.id],
   );
 
   // State terpisah untuk cut off slip gaji di menu Akun (default: periode diterbitkan terbaru)
@@ -2976,7 +2976,7 @@ export default function HostDashboard({
                                   Rincian Perhitungan Gaji
                                 </div>
                                 <div className="text-xs font-bold text-slate-800 mt-1 flex items-center gap-1.5 flex-wrap">
-                                  <span>{activeHostObj?.name || hostName}</span>
+                                  <span>{activeHostObj?.name || 'Host'}</span>
                                   <span className="text-[9px] font-semibold text-slate-500 border border-slate-200 bg-slate-50 px-1.5 py-0.5 rounded uppercase">
                                     {hType}
                                   </span>

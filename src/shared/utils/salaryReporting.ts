@@ -6,6 +6,8 @@ export interface PublishedPayslipPeriodEntry {
   published: boolean;
   publishedAt?: string;
   publishedBy?: string;
+  publishedHostIds?: string[];
+  unpublishedHostIds?: string[];
 }
 
 export type PublishedPayslipPeriodsMap = Record<string, PublishedPayslipPeriodEntry>;
@@ -20,20 +22,79 @@ export function normalizePublishedPayslipPeriods(raw: unknown): PublishedPayslip
       if (val) result[cleanPeriod] = { published: true };
     } else if (val && typeof val === "object") {
       const obj = val as Record<string, unknown>;
+      const publishedHostIds = Array.isArray(obj.publishedHostIds)
+        ? Array.from(new Set(obj.publishedHostIds.map((id) => String(id || "").trim()).filter(Boolean)))
+        : undefined;
+      const unpublishedHostIds = Array.isArray(obj.unpublishedHostIds)
+        ? Array.from(new Set(obj.unpublishedHostIds.map((id) => String(id || "").trim()).filter(Boolean)))
+        : undefined;
       result[cleanPeriod] = {
         published: Boolean(obj.published),
         publishedAt: typeof obj.publishedAt === "string" ? obj.publishedAt : undefined,
         publishedBy: typeof obj.publishedBy === "string" ? obj.publishedBy : undefined,
+        ...(publishedHostIds && publishedHostIds.length > 0 ? { publishedHostIds } : {}),
+        ...(unpublishedHostIds && unpublishedHostIds.length > 0 ? { unpublishedHostIds } : {}),
       };
     }
   }
   return result;
 }
 
-export function getPublishedPayslipPeriodKeys(map?: PublishedPayslipPeriodsMap | null): string[] {
+export function isPayslipPublishedForHost(
+  map: PublishedPayslipPeriodsMap | null | undefined,
+  period: string,
+  hostId?: string | null,
+): boolean {
+  if (!map || !period) return false;
+  const entry = map[period];
+  if (!entry) return false;
+  const cleanHostId = String(hostId || "").trim();
+  if (entry.published) {
+    if (cleanHostId && entry.unpublishedHostIds?.includes(cleanHostId)) {
+      return false;
+    }
+    return true;
+  }
+  if (!cleanHostId) return false;
+  return Boolean(entry.publishedHostIds?.includes(cleanHostId));
+}
+
+export function countPublishedHostsInPeriod(
+  map: PublishedPayslipPeriodsMap | null | undefined,
+  period: string,
+  hostIds: string[],
+): { publishedCount: number; totalCount: number; allPublished: boolean; somePublished: boolean } {
+  const totalCount = hostIds.length;
+  if (!period || totalCount === 0) {
+    const isAll = Boolean(period && map?.[period]?.published);
+    return { publishedCount: 0, totalCount: 0, allPublished: isAll, somePublished: false };
+  }
+  let publishedCount = 0;
+  for (const id of hostIds) {
+    if (isPayslipPublishedForHost(map, period, id)) {
+      publishedCount += 1;
+    }
+  }
+  return {
+    publishedCount,
+    totalCount,
+    allPublished: publishedCount === totalCount && totalCount > 0,
+    somePublished: publishedCount > 0 && publishedCount < totalCount,
+  };
+}
+
+export function getPublishedPayslipPeriodKeys(
+  map?: PublishedPayslipPeriodsMap | null,
+  hostId?: string | null,
+): string[] {
   if (!map || typeof map !== "object") return [];
   return Object.entries(map)
-    .filter(([, entry]) => Boolean(entry?.published))
+    .filter(([period, entry]) => {
+      if (hostId) {
+        return isPayslipPublishedForHost(map, period, hostId);
+      }
+      return Boolean(entry?.published) || Boolean(entry?.publishedHostIds && entry.publishedHostIds.length > 0);
+    })
     .map(([period]) => period)
     .sort()
     .reverse();
