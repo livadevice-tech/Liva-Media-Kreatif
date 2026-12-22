@@ -84,6 +84,7 @@ export function buildEngagementReportViewModel(
     (input.operatorDateFilterType === "custom" ||
       input.operatorDateFilterType === "daily" ||
       input.operatorDateFilterType === "weekly" ||
+      input.operatorDateFilterType === "quarterly" ||
       input.operatorDateFilterType === "1_month" ||
       input.operatorDateFilterType === "3_months") &&
     input.operatorCustomStartDate
@@ -92,6 +93,16 @@ export function buildEngagementReportViewModel(
       engagementDateLabel = "1 Bulan Terakhir";
     } else if (input.operatorDateFilterType === "3_months") {
       engagementDateLabel = "3 Bulan Terakhir";
+    } else if (input.operatorDateFilterType === "quarterly") {
+      const m = Number(input.operatorCustomStartDate.split("-")[1] || 0);
+      const y = input.operatorCustomStartDate.split("-")[0] || "";
+      const qLabels: Record<number, string> = {
+        1: `Q1 ${y} (Jan - Mar)`,
+        4: `Q2 ${y} (Apr - Jun)`,
+        7: `Q3 ${y} (Jul - Sep)`,
+        10: `Q4 ${y} (Okt - Des)`,
+      };
+      engagementDateLabel = qLabels[m] || `${input.operatorCustomStartDate} to ${input.operatorCustomEndDate}`;
     } else {
       engagementDateLabel = `${input.operatorCustomStartDate} to ${input.operatorCustomEndDate}`;
     }
@@ -106,6 +117,7 @@ export function buildEngagementReportViewModel(
     if (
       input.operatorDateFilterType === "month" ||
       input.operatorDateFilterType === "monthly" ||
+      input.operatorDateFilterType === "quarterly" ||
       input.operatorDateFilterType === "all" ||
       input.operatorDateFilterType === "1_month" ||
       input.operatorDateFilterType === "3_months"
@@ -141,6 +153,7 @@ export function buildEngagementReportViewModel(
     (input.operatorDateFilterType === "custom" ||
       input.operatorDateFilterType === "daily" ||
       input.operatorDateFilterType === "weekly" ||
+      input.operatorDateFilterType === "quarterly" ||
       input.operatorDateFilterType === "1_month" ||
       input.operatorDateFilterType === "3_months") &&
     input.operatorCustomStartDate

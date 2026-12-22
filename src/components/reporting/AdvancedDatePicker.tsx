@@ -18,6 +18,13 @@ const MONTHS = [
   { val: "12", label: "Des" },
 ];
 
+const QUARTERS = [
+  { id: "Q1", label: "Q1", rangeLabel: "Jan – Mar", startMonth: 1, endMonth: 3 },
+  { id: "Q2", label: "Q2", rangeLabel: "Apr – Jun", startMonth: 4, endMonth: 6 },
+  { id: "Q3", label: "Q3", rangeLabel: "Jul – Sep", startMonth: 7, endMonth: 9 },
+  { id: "Q4", label: "Q4", rangeLabel: "Okt – Des", startMonth: 10, endMonth: 12 },
+];
+
 interface AdvancedDatePickerProps {
   initialType: ReportDateFilterType;
   initialStartDate: string;
@@ -47,10 +54,24 @@ export function AdvancedDatePicker({
   });
   const [hoverDate, setHoverDate] = useState<string>('');
   
-  // For month view
+  // For month & quarter view
   const [monthPickerYear, setMonthPickerYear] = useState(() => {
+    if (initialType === 'quarterly' && initialStartDate) {
+      const y = parseInt(initialStartDate.split('-')[0], 10);
+      if (!Number.isNaN(y)) return y;
+    }
     if (initialMonth) return parseInt(initialMonth.split('-')[0], 10);
     return new Date().getFullYear();
+  });
+
+  const [selectedQuarter, setSelectedQuarter] = useState<string>(() => {
+    if (initialType === 'quarterly' && initialStartDate) {
+      const [yStr, mStr] = initialStartDate.split('-');
+      const m = parseInt(mStr, 10);
+      const q = QUARTERS.find((item) => item.startMonth === m);
+      if (yStr && q) return `${yStr}-${q.id}`;
+    }
+    return '';
   });
 
   const handlePrevYear = () => setCurrentMonth(new Date(currentMonth.getFullYear() - 1, currentMonth.getMonth(), 1));
@@ -302,6 +323,81 @@ export function AdvancedDatePicker({
     );
   }
 
+  const renderQuarterSelector = () => {
+    const currentDate = new Date();
+    const currentYear = currentDate.getFullYear();
+    const currentMonthNum = currentDate.getMonth() + 1;
+
+    return (
+      <div className="flex-1 w-full sm:w-[260px] flex flex-col h-full">
+        <div className="flex items-center justify-between mb-4 px-2">
+          <button
+            type="button"
+            onClick={() => setMonthPickerYear((year) => year - 1)}
+            className="p-1 hover:bg-slate-100 rounded-md transition-colors text-slate-500"
+          >
+            <ChevronsLeft className="w-4 h-4"/>
+          </button>
+          <div className="text-[13px] font-bold text-slate-800">
+            {monthPickerYear}
+          </div>
+          <button
+            type="button"
+            onClick={() => setMonthPickerYear((year) => year + 1)}
+            className="p-1 hover:bg-slate-100 rounded-md transition-colors text-slate-500"
+          >
+            <ChevronsRight className="w-4 h-4"/>
+          </button>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 flex-1">
+          {QUARTERS.map((q) => {
+            const qKey = `${monthPickerYear}-${q.id}`;
+            const isSelected = selectedQuarter === qKey;
+            const isFuture =
+              monthPickerYear > currentYear ||
+              (monthPickerYear === currentYear && q.startMonth > currentMonthNum);
+
+            return (
+              <button
+                key={q.id}
+                type="button"
+                onClick={() => {
+                  if (isFuture) return;
+                  const sDate = formatDateYYYYMMDD(new Date(monthPickerYear, q.startMonth - 1, 1));
+                  const eDate = formatDateYYYYMMDD(new Date(monthPickerYear, q.endMonth, 0));
+                  setSelectedQuarter(qKey);
+                  setStartDate(sDate);
+                  setEndDate(eDate);
+                }}
+                disabled={isFuture}
+                className={`relative flex flex-col items-center justify-center rounded-xl py-4 px-2 transition-all ${
+                  isFuture
+                    ? "cursor-not-allowed bg-slate-50 text-slate-300 border border-slate-100"
+                    : isSelected
+                      ? "bg-[#5200ff] text-white shadow-[0_4px_12px_rgba(82,0,255,0.3)] scale-[1.02] z-10 border border-[#5200ff]"
+                      : "cursor-pointer bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 border border-slate-100"
+                }`}
+              >
+                <span className="text-[14px] font-extrabold tracking-tight">{q.label}</span>
+                <span
+                  className={`text-[11px] font-semibold mt-0.5 ${
+                    isFuture
+                      ? "text-slate-300"
+                      : isSelected
+                        ? "text-white/85"
+                        : "text-slate-500"
+                  }`}
+                >
+                  {q.rangeLabel}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
   const renderRightPanel = () => {
     switch (type) {
       case 'latest':
@@ -320,6 +416,12 @@ export function AdvancedDatePicker({
         return (
           <div className="flex h-full min-h-[280px]">
              {renderMonthSelector()}
+          </div>
+        );
+      case 'quarterly':
+        return (
+          <div className="flex h-full min-h-[280px]">
+             {renderQuarterSelector()}
           </div>
         );
       case 'daily':
@@ -380,6 +482,7 @@ export function AdvancedDatePicker({
 
   const canApply = () => {
     if (type === 'monthly') return !!selectedMonth;
+    if (type === 'quarterly') return !!(selectedQuarter && startDate && endDate);
     if (type === 'custom') return !!(startDate && endDate);
     if (type === 'daily') return !!startDate;
     if (type === 'weekly') return !!(startDate && endDate);
@@ -412,6 +515,7 @@ export function AdvancedDatePicker({
     { id: 'daily', label: 'Per-Hari' },
     { id: 'weekly', label: 'Per-Minggu' },
     { id: 'monthly', label: 'Per-Bulan' },
+    { id: 'quarterly', label: 'Per-3 Bulan' },
     { id: '1_month', label: '1 Bulan Terakhir' },
     { id: '3_months', label: '3 Bulan Terakhir' },
     { id: 'all', label: 'Semua Rentang Data' },

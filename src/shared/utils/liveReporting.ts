@@ -151,6 +151,7 @@ export function buildLiveReportViewModel(
     (effectiveFilter === "custom" ||
       effectiveFilter === "daily" ||
       effectiveFilter === "weekly" ||
+      effectiveFilter === "quarterly" ||
       effectiveFilter === "1_month" ||
       effectiveFilter === "3_months") &&
     customStartDate &&
@@ -160,6 +161,16 @@ export function buildLiveReportViewModel(
       latestDateLabel = "1 Bulan Terakhir";
     } else if (effectiveFilter === "3_months") {
       latestDateLabel = "3 Bulan Terakhir";
+    } else if (effectiveFilter === "quarterly") {
+      const m = Number(customStartDate.split("-")[1] || 0);
+      const y = customStartDate.split("-")[0] || "";
+      const qLabels: Record<number, string> = {
+        1: `Q1 ${y} (Jan - Mar)`,
+        4: `Q2 ${y} (Apr - Jun)`,
+        7: `Q3 ${y} (Jul - Sep)`,
+        10: `Q4 ${y} (Okt - Des)`,
+      };
+      latestDateLabel = qLabels[m] || `${customStartDate} ke ${customEndDate}`;
     } else {
       latestDateLabel = `${customStartDate} ke ${customEndDate}`;
     }

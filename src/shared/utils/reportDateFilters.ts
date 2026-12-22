@@ -57,7 +57,7 @@ export function applyDateFilterSelection({
   currentEndDate,
 }: ApplyDateFilterSelectionArgs) {
   setFilterType(value);
-  if (value === "all" || value === "latest" || value === "1_month" || value === "3_months") {
+  if (value === "all" || value === "latest" || value === "quarterly" || value === "1_month" || value === "3_months") {
     setCalendarOpen(false);
     setMonthOpen(false);
   } else if (value === "monthly" || value === "month") {
@@ -123,11 +123,13 @@ export function getReportPeriodLabel({
   if (
     dateFilterType === "monthly" ||
     dateFilterType === "month" ||
+    dateFilterType === "quarterly" ||
     dateFilterType === "all" ||
     dateFilterType === "1_month" ||
     dateFilterType === "3_months"
   ) {
     if (latestDateLabel) return latestDateLabel;
+    if (dateFilterType === "quarterly") return "Per-3 Bulan";
     if (dateFilterType === "1_month") return "1 Bulan Terakhir";
     if (dateFilterType === "3_months") return "3 Bulan Terakhir";
     return "Semua Waktu";

@@ -136,6 +136,21 @@ function getDateButtonLabel({
     return selectedMonth ? getIndonesianMonthLabel(selectedMonth) : "Pilih bulan";
   }
 
+  if (dateFilterType === "quarterly") {
+    if (customStartDate) {
+      const [y, mStr] = customStartDate.split("-");
+      const m = Number(mStr || 0);
+      const qLabels: Record<number, string> = {
+        1: `Q1 ${y} (Jan - Mar)`,
+        4: `Q2 ${y} (Apr - Jun)`,
+        7: `Q3 ${y} (Jul - Sep)`,
+        10: `Q4 ${y} (Okt - Des)`,
+      };
+      return qLabels[m] || (customEndDate ? `${formatDateLabel(customStartDate)} - ${formatDateLabel(customEndDate)}` : "Per-3 Bulan");
+    }
+    return "Pilih 3 Bulan";
+  }
+
   if (dateFilterType === "1_month") return "1 Bulan Terakhir";
   if (dateFilterType === "3_months") return "3 Bulan Terakhir";
   if (dateFilterType === "all") return "Semua Rentang Data";
@@ -647,7 +662,7 @@ export function ReportingWorkspaceHeader({
                     initialMonth={selectedMonth}
                     onApply={(type, startDate, endDate, month) => {
                       onDateFilterTypeSelect(type);
-                      if (type === "custom" || type === "daily" || type === "weekly" || type === "1_month" || type === "3_months") {
+                      if (type === "custom" || type === "daily" || type === "weekly" || type === "quarterly" || type === "1_month" || type === "3_months") {
                         onApplyCustom(startDate, endDate);
                       } else if (type === "monthly") {
                         setSelectedMonth(month);
@@ -900,7 +915,7 @@ export function ReportingWorkspaceHeader({
                     initialMonth={selectedMonth}
                     onApply={(type, startDate, endDate, month) => {
                       onDateFilterTypeSelect(type);
-                      if (type === 'custom' || type === 'daily' || type === 'weekly' || type === '1_month' || type === '3_months') {
+                      if (type === 'custom' || type === 'daily' || type === 'weekly' || type === 'quarterly' || type === '1_month' || type === '3_months') {
                         onApplyCustom(startDate, endDate);
                       } else if (type === 'monthly') {
                         setSelectedMonth(month);

@@ -331,7 +331,7 @@ export interface ClientReporting {
 }
 
 
-export type ReportDateFilterType = "custom" | "daily" | "weekly" | "monthly" | "latest" | "all" | "month" | "1_month" | "3_months";
+export type ReportDateFilterType = "custom" | "daily" | "weekly" | "monthly" | "quarterly" | "latest" | "all" | "month" | "1_month" | "3_months";
 
 export interface HostActivityLog {
   id: string;

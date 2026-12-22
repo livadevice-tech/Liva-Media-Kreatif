@@ -52,6 +52,7 @@ export const filterSkuLogs = (
     (options.dateFilterType === "custom" ||
       options.dateFilterType === "daily" ||
       options.dateFilterType === "weekly" ||
+      options.dateFilterType === "quarterly" ||
       options.dateFilterType === "1_month" ||
       options.dateFilterType === "3_months") &&
     options.customStartDate
